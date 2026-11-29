@@ -1,0 +1,11 @@
+venv/
+runtime/
+build/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+*.log
+.idea/
+.vscode/
+graphify-out/
