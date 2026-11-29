@@ -87,8 +87,21 @@ std::vector<std::pair<std::string, std::string>> SerialMouse::find_com_ports() {
     return found;
 }
 
+bool SerialMouse::is_valid_com_port(const std::string& port) {
+    if (port.size() < 4 || port.size() > 6) return false;
+    std::string up = to_upper(port);
+    if (up.rfind("COM", 0) != 0) return false;
+    for (size_t i = 3; i < up.size(); ++i) {
+        if (up[i] < '0' || up[i] > '9') return false;
+    }
+    return true;
+}
+
 void* SerialMouse::open_com_handle(const std::string& port_name, int baud, int read_timeout_ms) {
-    std::string full = "\\\\.\\" + port_name;
+    if (!is_valid_com_port(port_name)) {
+        return nullptr;
+    }
+    std::string full = "\\\\.\\" + to_upper(port_name);
     // CRITICAL: FILE_FLAG_OVERLAPPED enables true full-duplex Win32 serial I/O so
     // background ReadFile() NEVER blocks 1 kHz WriteFile("km.move(...)") in the kernel!
     HANDLE h = CreateFileA(full.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
@@ -177,12 +190,22 @@ bool SerialMouse::probe_km_version(void* handle) {
 }
 
 bool SerialMouse::connect(const std::string& port_or_auto) {
-    disconnect();
+    std::lock_guard<std::mutex> lk(lifecycle_mutex_);
+    return connect_locked(port_or_auto);
+}
+
+bool SerialMouse::connect_locked(const std::string& port_or_auto) {
+    disconnect_locked();
 
     std::vector<std::pair<std::string, std::string>> candidates;
     std::string sel = port_or_auto;
     if (!sel.empty() && to_upper(sel) != "AUTO") {
-        candidates.emplace_back(sel, "MANUAL");
+        if (!is_valid_com_port(sel)) {
+            std::lock_guard<std::mutex> lk(info_mutex_);
+            last_error_ = "Invalid COM port name (expected Auto or COMx).";
+            return false;
+        }
+        candidates.emplace_back(to_upper(sel), "MANUAL");
     } else {
         candidates = find_com_ports();
         if (candidates.empty()) {
@@ -245,6 +268,11 @@ bool SerialMouse::connect(const std::string& port_or_auto) {
 }
 
 void SerialMouse::disconnect() {
+    std::lock_guard<std::mutex> lk(lifecycle_mutex_);
+    disconnect_locked();
+}
+
+void SerialMouse::disconnect_locked() {
     stop_listener_.store(true);
     connected_.store(false);
 
@@ -275,6 +303,10 @@ void SerialMouse::disconnect() {
             CloseHandle(static_cast<HANDLE>(write_event_));
             write_event_ = nullptr;
         }
+    }
+    {
+        std::lock_guard<std::mutex> lk(lock_mutex_);
+        locked_buttons_.fill(false);
     }
 
     for (auto& b : btn_states_) b.store(false);
@@ -421,8 +453,11 @@ void SerialMouse::right(bool down) {
 
 void SerialMouse::lock_button(int idx, bool locked) {
     if (idx < 0 || idx >= 5) return;
-    if (locked_buttons_[idx] == locked) return;
-    locked_buttons_[idx] = locked;
+    {
+        std::lock_guard<std::mutex> lk(lock_mutex_);
+        if (locked_buttons_[idx] == locked) return;
+        locked_buttons_[idx] = locked;
+    }
     static constexpr const char* kLockCmds[5] = {
         "lock_ml", "lock_mr", "lock_mm", "lock_ms1", "lock_ms2"
     };
@@ -438,15 +473,16 @@ void SerialMouse::unlock_all_buttons() {
 }
 
 bool SerialMouse::switch_to_4m() {
+    std::lock_guard<std::mutex> lk(lifecycle_mutex_);
     if (!connected_.load()) return false;
     if (baud_.load() == 4000000) return true;
     if (baud_.load() != 115200) return false;
 
     std::string port = connected_port();
     write_raw(kBaudChangeCmd, sizeof(kBaudChangeCmd));
-    disconnect();
+    disconnect_locked();
     Sleep(150);
-    return connect(port);
+    return connect_locked(port);
 }
 
 bool SerialMouse::is_button_pressed(int idx) const {

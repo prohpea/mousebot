@@ -221,10 +221,19 @@ public:
     bool load_profile_overlay(const std::string& profile_name);
     bool save_profile(const std::string& profile_name) const;
     static bool is_valid_profile_name(const std::string& name);
+    static bool is_valid_serial_port_mode(const std::string& mode);
+    static void clamp_config(AppConfig& c);
     std::string active_profile() const;
 
     AppConfig snapshot() const;
     void update(const AppConfig& cfg);
+    template <typename Fn>
+    AppConfig mutate(Fn&& fn) {
+        std::lock_guard<std::mutex> lk(mutex_);
+        fn(cfg_);
+        clamp_config(cfg_);
+        return cfg_;
+    }
 
     std::string loaded_path() const;
 

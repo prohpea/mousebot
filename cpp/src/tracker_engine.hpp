@@ -68,6 +68,7 @@ public:
     EngineTelemetry telemetry() const;
     bool copy_preview_if_newer(uint64_t last_seq, PreviewFrameRgba& out) const;
     bool is_mouse_button_pressed(int idx) const { return mouse_.is_button_pressed(idx); }
+    void set_show_preview(bool enabled) { show_preview_.store(enabled, std::memory_order_relaxed); }
 
     // Strictly read-only atomic getters (never mutate toggle state)
     bool is_aim_toggle_active() const { return aim_toggle_state_.load(std::memory_order_relaxed); }
@@ -97,7 +98,8 @@ private:
     TargetSmoother target_smoother_;
     CaptureLagEstimator lag_estimator_;
     TriggerbotController trigger_;
-    bool had_active_masks_ = false;
+    std::atomic<bool> had_active_masks_{false};
+    std::atomic<bool> show_preview_{false};
 
     std::atomic<bool> running_{false};
     std::thread track_thread_;

@@ -60,7 +60,8 @@ bool XUdpFragmentAssembler::try_reassemble(const uint8_t* data, size_t len, doub
 
     if (!(total_size > 65000u && total_size < 10000000u &&
           total_frags > 1u && total_frags <= 1000u &&
-          frag_idx < total_frags)) {
+          frag_idx < total_frags &&
+          static_cast<uint64_t>(total_size) <= static_cast<uint64_t>(total_frags) * 65535ull)) {
         return false;
     }
 
@@ -128,18 +129,25 @@ bool TurboJpegDecoder::init() {
     std::lock_guard<std::mutex> lk(mutex_);
     if (handle_) return true;
 
-    const char* candidates[] = {
-        "turbojpeg.dll",
-        "..\\turbojpeg.dll",
-        "..\\..\\turbojpeg.dll",
-        "C:\\libjpeg-turbo64\\bin\\turbojpeg.dll",
-        "C:\\Program Files\\obs-studio\\bin\\64bit\\turbojpeg.dll",
-    };
+    std::vector<std::string> candidates;
+    char exe_buf[MAX_PATH] = {};
+    DWORD exe_len = GetModuleFileNameA(nullptr, exe_buf, MAX_PATH);
+    if (exe_len > 0 && exe_len < MAX_PATH) {
+        std::string exe_dir(exe_buf, exe_len);
+        size_t slash = exe_dir.find_last_of("\\/");
+        if (slash != std::string::npos) {
+            candidates.push_back(exe_dir.substr(0, slash + 1) + "turbojpeg.dll");
+        }
+    }
+    candidates.push_back("turbojpeg.dll");
+    candidates.push_back("..\\..\\..\\turbojpeg.dll");
+    candidates.push_back("C:\\libjpeg-turbo64\\bin\\turbojpeg.dll");
+    candidates.push_back("C:\\Program Files\\obs-studio\\bin\\64bit\\turbojpeg.dll");
 
     HMODULE mod = nullptr;
-    const char* loaded_path = nullptr;
-    for (const char* path : candidates) {
-        mod = LoadLibraryA(path);
+    std::string loaded_path;
+    for (const auto& path : candidates) {
+        mod = LoadLibraryA(path.c_str());
         if (mod) {
             loaded_path = path;
             break;
@@ -204,9 +212,16 @@ bool TurboJpegDecoder::decode_bgr(const uint8_t* jpeg_data, size_t jpeg_len,
                   &w, &h, &subsamp, &colorspace) != 0) {
         return false;
     }
-    if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return false;
+    if (w <= 0 || h <= 0 || w > 3840 || h > 2160 ||
+        static_cast<uint64_t>(w) * static_cast<uint64_t>(h) > 3840ull * 2160ull) {
+        return false;
+    }
 
-    out_bgr.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 3u);
+    try {
+        out_bgr.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 3u);
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
     if (decomp_fn(handle_, jpeg_data, static_cast<unsigned long>(jpeg_len),
                   out_bgr.data(), w, 0, h, kTJPF_BGR, 0) != 0) {
         return false;
@@ -302,16 +317,17 @@ void XUdpReceiver::stop() {
     running_.store(false);
     connected_.store(false);
 
+    raw_cv_.notify_all();
+    frame_cv_.notify_all();
+
+    // Join worker threads BEFORE closing socket (2 ms select timeout keeps shutdown snappy)
+    if (recv_thread_.joinable()) recv_thread_.join();
+    if (decode_thread_.joinable()) decode_thread_.join();
+
     if (sock_ != ~static_cast<uintptr_t>(0)) {
         closesocket(static_cast<SOCKET>(sock_));
         sock_ = ~static_cast<uintptr_t>(0);
     }
-
-    raw_cv_.notify_all();
-    frame_cv_.notify_all();
-
-    if (recv_thread_.joinable()) recv_thread_.join();
-    if (decode_thread_.joinable()) decode_thread_.join();
 }
 
 void XUdpReceiver::submit_raw_jpeg(std::vector<uint8_t>&& jpeg, double recv_ts) {

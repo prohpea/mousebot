@@ -1,11 +1,22 @@
-venv/
-runtime/
+# CMake / C++ build artifacts
 build/
-dist/
-__pycache__/
-*.pyc
-*.pyo
+cpp/build/
+out/
+*.obj
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.lastbuildstate
+
+# Runtime generated state / temp files
 *.log
+*.tmp
+imgui.ini
+_test_tmp_*.json
+
+# IDE / Workspace metadata
 .idea/
 .vscode/
+.vs/
 graphify-out/

@@ -109,9 +109,8 @@ void TrackerEngine::stop() {
 void TrackerEngine::handle_button_mask(const AppConfig& cfg) {
     // 4A: Port of main.py:_handle_button_mask (transition-only serial writes, zero bus flood)
     if (!cfg.button_mask_enabled || (!cfg.enableaim && !cfg.enableaim_sec)) {
-        if (had_active_masks_) {
+        if (had_active_masks_.exchange(false, std::memory_order_relaxed)) {
             mouse_.unlock_all_buttons();
-            had_active_masks_ = false;
         }
         return;
     }
@@ -129,7 +128,7 @@ void TrackerEngine::handle_button_mask(const AppConfig& cfg) {
         mouse_.lock_button(i, want[i]);
         any_mask = any_mask || want[i];
     }
-    had_active_masks_ = any_mask;
+    had_active_masks_.store(any_mask, std::memory_order_relaxed);
 }
 
 void TrackerEngine::enqueue_move_steps(const std::vector<CoalescedStep>& steps) {
@@ -233,17 +232,17 @@ void TrackerEngine::set_aim_toggle_state(bool active) {
 
 void TrackerEngine::emergency_unlock_locks() {
     mouse_.unlock_all_buttons();
-    had_active_masks_ = false;
-    AppConfig c = config_store_.snapshot();
-    c.button_mask_enabled = false;
-    c.mask_left_button = false;
-    c.mask_right_button = false;
-    c.mask_middle_button = false;
-    c.mask_side4_button = false;
-    c.mask_side5_button = false;
-    c.mouse_lock_main_x = false;
-    c.mouse_lock_main_y = false;
-    config_store_.update(c);
+    had_active_masks_.store(false, std::memory_order_relaxed);
+    config_store_.mutate([](AppConfig& c) {
+        c.button_mask_enabled = false;
+        c.mask_left_button = false;
+        c.mask_right_button = false;
+        c.mask_middle_button = false;
+        c.mask_side4_button = false;
+        c.mask_side5_button = false;
+        c.mouse_lock_main_x = false;
+        c.mouse_lock_main_y = false;
+    });
     config_store_.save(config_store_.loaded_path());
 }
 
@@ -279,7 +278,8 @@ bool TrackerEngine::update_aim_activation(const AppConfig& cfg) {
 }
 
 void TrackerEngine::update_preview(const BgrFrame& frame, const DetectionResult& det, const AppConfig& cfg) {
-    if (!cfg.show_preview || frame.width <= 0 || frame.height <= 0) return;
+    if ((!cfg.show_preview && !show_preview_.load(std::memory_order_relaxed)) ||
+        frame.width <= 0 || frame.height <= 0) return;
 
     const int w = frame.width;
     const int h = frame.height;
@@ -512,7 +512,8 @@ void TrackerEngine::tracking_loop() {
         }
 
         // 5. Optional preview frame (throttled to ~30 Hz)
-        if (cfg.show_preview && (t_now - last_preview_t >= 0.033)) {
+        if ((cfg.show_preview || show_preview_.load(std::memory_order_relaxed)) &&
+            (t_now - last_preview_t >= 0.033)) {
             last_preview_t = t_now;
             update_preview(frame, det, cfg);
         }

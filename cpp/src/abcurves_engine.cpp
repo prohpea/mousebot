@@ -144,15 +144,20 @@ struct AbCurvesController::Impl {
     bool load_dll(std::string& out_status) {
         if (dll) return true;
 
-        const char* candidates[] = {
-            "abcurves.dll",
-            "..\\abcurves.dll",
-            "..\\..\\abcurves.dll",
-            "..\\..\\..\\venv\\Lib\\site-packages\\abcurves_native\\_native\\abcurves.dll",
-            "venv\\Lib\\site-packages\\abcurves_native\\_native\\abcurves.dll",
-        };
-        for (const char* p : candidates) {
-            dll = LoadLibraryA(p);
+        std::vector<std::string> candidates;
+        char exe_buf[MAX_PATH] = {};
+        DWORD exe_len = GetModuleFileNameA(nullptr, exe_buf, MAX_PATH);
+        if (exe_len > 0 && exe_len < MAX_PATH) {
+            std::string exe_dir(exe_buf, exe_len);
+            size_t slash = exe_dir.find_last_of("\\/");
+            if (slash != std::string::npos) {
+                candidates.push_back(exe_dir.substr(0, slash + 1) + "abcurves.dll");
+            }
+        }
+        candidates.push_back("abcurves.dll");
+        candidates.push_back("..\\..\\..\\abcurves.dll");
+        for (const auto& p : candidates) {
+            dll = LoadLibraryA(p.c_str());
             if (dll) break;
         }
         if (!dll) {

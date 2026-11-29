@@ -7,8 +7,10 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <sstream>
 
 namespace mousebot {
@@ -555,9 +557,10 @@ function renderState(d,forceSync){
   const badge=document.getElementById('aimBadge');
   document.getElementById('aimBadgeBtn').textContent=btnName;
   if(act==='toggle'){
-    const on=!!d.aim_toggle_active && (d.enableaim!==false);
+    const enabled=(d.enableaim!==false);
+    const on=!!d.aim_toggle_active && enabled;
     badge.className='aim-btn '+(on?'on':'off');
-    document.getElementById('aimBadgeTxt').textContent='AIM TOGGLE: '+(on?'ON':'OFF');
+    document.getElementById('aimBadgeTxt').textContent=enabled?('AIM TOGGLE: '+(on?'ON':'OFF')):'AIM DISABLED (Click ON)';
     badge.style.cursor='pointer';
   }else{
     const armed=!!d.aim_armed;
@@ -591,7 +594,14 @@ function renderState(d,forceSync){
   document.getElementById('vComPort').textContent=d.serial_connected?(d.mouse_port+' @ '+d.mouse_baud):'Disconnected';
   const pc=document.getElementById('profChips');
   if(pc && d.profiles){
-    pc.innerHTML=d.profiles.map(p=>`<button class="pchip ${p===d.active_profile?'active':''}" onclick="loadProfile('${p.replace(/'/g,'')}')">${p}</button>`).join('');
+    pc.replaceChildren();
+    d.profiles.forEach(p=>{
+      const b=document.createElement('button');
+      b.className='pchip'+(p===d.active_profile?' active':'');
+      b.textContent=p;
+      b.addEventListener('click',()=>loadProfile(p));
+      pc.appendChild(b);
+    });
   }
   latHist.push(tot); if(latHist.length>80) latHist.shift();
   if(document.getElementById('t4').classList.contains('active')) drawSpark();
@@ -614,6 +624,55 @@ pollTimer=setInterval(()=>pollState(false),250);
 </script>
 </body>
 </html>)HUD";
+
+std::string detect_lan_ipv4() {
+    char host[256] = {};
+    if (gethostname(host, sizeof(host)) != 0) return "";
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    if (getaddrinfo(host, nullptr, &hints, &res) != 0 || !res) return "";
+    std::string best;
+    for (addrinfo* p = res; p; p = p->ai_next) {
+        auto* sa = reinterpret_cast<sockaddr_in*>(p->ai_addr);
+        char ip_buf[INET_ADDRSTRLEN] = {};
+        if (inet_ntop(AF_INET, &sa->sin_addr, ip_buf, sizeof(ip_buf))) {
+            std::string ip(ip_buf);
+            if (ip.rfind("127.", 0) != 0 && ip.rfind("169.254.", 0) != 0) {
+                best = ip;
+                break;
+            }
+        }
+    }
+    freeaddrinfo(res);
+    return best;
+}
+
+std::string ascii_lower(std::string s) {
+    for (char& ch : s) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    return s;
+}
+
+std::string find_header_ci(const std::string& headers, const std::string& key_lower) {
+    std::istringstream iss(headers);
+    std::string line;
+    std::getline(iss, line); // skip request line
+    while (std::getline(iss, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        std::string k = ascii_lower(line.substr(0, colon));
+        if (k == key_lower) {
+            size_t vs = colon + 1;
+            while (vs < line.size() && (line[vs] == ' ' || line[vs] == '\t')) ++vs;
+            return line.substr(vs);
+        }
+    }
+    return "";
+}
 
 void send_http_response(SOCKET s, const std::string& status, const std::string& content_type, const std::string& body) {
     std::ostringstream oss;
@@ -674,12 +733,20 @@ bool LocalWebServer::start(const std::string& host, int port) {
     }
 
     listen_sock_ = static_cast<uintptr_t>(s);
-    // Keep clickable desktop URL as localhost when listening on 0.0.0.0
+    // Keep clickable desktop URL as localhost when listening on 0.0.0.0, plus LAN IPv4 for PC1
     const std::string display_host = (host.empty() || host == "0.0.0.0") ? "127.0.0.1" : host;
     url_ = "http://" + display_host + ":" + std::to_string(port);
+    const std::string lan_ip = detect_lan_ipv4();
+    lan_url_ = (!lan_ip.empty() && (host.empty() || host == "0.0.0.0"))
+                   ? ("http://" + lan_ip + ":" + std::to_string(port))
+                   : url_;
     running_.store(true);
     server_thread_ = std::thread(&LocalWebServer::accept_loop, this);
     return true;
+}
+
+void LocalWebServer::notify_config_updated() {
+    last_config_update_sec_.store(now_sec(), std::memory_order_relaxed);
 }
 
 void LocalWebServer::stop() {
@@ -691,6 +758,9 @@ void LocalWebServer::stop() {
     if (server_thread_.joinable()) {
         server_thread_.join();
     }
+    while (active_clients_.load(std::memory_order_relaxed) > 0) {
+        Sleep(5);
+    }
 }
 
 void LocalWebServer::accept_loop() {
@@ -701,8 +771,17 @@ void LocalWebServer::accept_loop() {
             Sleep(5);
             continue;
         }
-        handle_client(static_cast<uintptr_t>(client));
-        closesocket(client);
+        if (active_clients_.load(std::memory_order_relaxed) >= 12) {
+            send_http_response(client, "503 Service Unavailable", "text/plain", "Busy");
+            closesocket(client);
+            continue;
+        }
+        active_clients_.fetch_add(1, std::memory_order_relaxed);
+        std::thread([this, client]() {
+            handle_client(static_cast<uintptr_t>(client));
+            closesocket(client);
+            active_clients_.fetch_sub(1, std::memory_order_relaxed);
+        }).detach();
     }
 }
 
@@ -823,132 +902,102 @@ bool LocalWebServer::apply_config_json(const std::string& body) {
     try {
         json j = json::parse(body);
         if (!j.is_object()) return false;
-        AppConfig c = config_store_.snapshot();
-        auto get_bool = [&](const char* k, bool& v) { if (j.contains(k) && j[k].is_boolean()) v = j[k].get<bool>(); };
-        auto get_int = [&](const char* k, int& v) { if (j.contains(k) && j[k].is_number()) v = j[k].get<int>(); };
-        auto get_flt = [&](const char* k, float& v) {
-            if (j.contains(k) && j[k].is_number()) {
-                float f = j[k].get<float>();
-                if (std::isfinite(f)) v = f;
-            }
-        };
-        auto get_str = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
 
-        get_bool("enableaim", c.enableaim);
-        get_str("mode", c.mode);
-        get_str("aimbot_activation_type", c.aimbot_activation_type);
-        get_int("selected_mouse_button", c.selected_mouse_button);
-        get_flt("fovsize", c.fovsize);
-        get_bool("deadzone_fov_enabled", c.deadzone_fov_enabled);
-        get_flt("deadzone_fovsize", c.deadzone_fovsize);
-        get_flt("firing_deadzone_boost", c.firing_deadzone_boost);
-        get_flt("head_estimate_ratio", c.head_estimate_ratio);
-        get_flt("in_game_sens", c.in_game_sens);
-        get_flt("mouse_dpi", c.mouse_dpi);
-        get_int("abcurves_commitment_ms", c.abcurves_commitment_ms);
-        get_flt("abcurves_x_speed", c.abcurves_x_speed);
-        get_flt("abcurves_y_speed", c.abcurves_y_speed);
-        get_flt("abcurves_max_step", c.abcurves_max_step);
-        get_int("abcurves_seed", c.abcurves_seed);
-        get_bool("dynamic_capture_lag_enabled", c.dynamic_capture_lag_enabled);
-        get_bool("velocity_lead_enabled", c.velocity_lead_enabled);
-        get_flt("velocity_lead_gain", c.velocity_lead_gain);
-        get_flt("velocity_lead_max_px", c.velocity_lead_max_px);
-        get_flt("wm_gravity", c.wm_gravity);
-        get_flt("wm_wind", c.wm_wind);
-        get_flt("wm_min_step", c.wm_min_step);
-        get_flt("wm_max_step", c.wm_max_step);
-        get_flt("wm_distance_threshold", c.wm_distance_threshold);
-        get_bool("anti_smoke_enabled", c.anti_smoke_enabled);
-        get_bool("enable_target_temporal_smoothing", c.enable_target_temporal_smoothing);
-        get_bool("detection_anti_vfx_enabled", c.detection_anti_vfx_enabled);
-        get_bool("detection_hollow_filter_enabled", c.detection_hollow_filter_enabled);
-        get_bool("button_mask_enabled", c.button_mask_enabled);
-        get_bool("mask_left_button", c.mask_left_button);
-        get_bool("mask_right_button", c.mask_right_button);
-        get_bool("mask_middle_button", c.mask_middle_button);
-        get_bool("mask_side4_button", c.mask_side4_button);
-        get_bool("mask_side5_button", c.mask_side5_button);
-        get_bool("mouse_lock_main_x", c.mouse_lock_main_x);
-        get_bool("mouse_lock_main_y", c.mouse_lock_main_y);
-        get_str("mouse_api", c.mouse_api);
-        get_flt("pid_kp", c.pid_kp);
-        get_flt("pid_ki", c.pid_ki);
-        get_flt("pid_kd", c.pid_kd);
-        get_flt("pid_x_speed", c.pid_x_speed);
-        get_flt("pid_y_speed", c.pid_y_speed);
-        get_flt("max_step", c.max_step);
-        get_flt("aim_offset_x", c.aim_offset_x);
-        get_flt("aim_offset_y", c.aim_offset_y);
-        get_bool("trigger_enabled", c.trigger_enabled);
-        get_int("trigger_button", c.trigger_button);
-        get_int("trigger_roi_size", c.trigger_roi_size);
-        get_int("trigger_min_pixels", c.trigger_min_pixels);
-        get_int("trigger_confirm_frames", c.trigger_confirm_frames);
-        get_str("color", c.color);
-        get_str("detection_morph_mode", c.detection_morph_mode);
-        get_int("custom_hsv_min_h", c.custom_hsv_min_h);
-        get_int("custom_hsv_max_h", c.custom_hsv_max_h);
-        get_int("custom_hsv_min_s", c.custom_hsv_min_s);
-        get_int("custom_hsv_max_s", c.custom_hsv_max_s);
-        get_int("custom_hsv_min_v", c.custom_hsv_min_v);
-        get_int("custom_hsv_max_v", c.custom_hsv_max_v);
-        get_str("udp_ip", c.udp_ip);
-        get_int("udp_port", c.udp_port);
-        get_int("target_fps", c.target_fps);
-        get_str("serial_port_mode", c.serial_port_mode);
+        std::string prev_udp_ip;
+        int prev_udp_port = 0;
+        std::string prev_serial;
+        bool udp_changed = false;
+        bool serial_changed = false;
 
-        // Strict validation & clamping at API boundary
-        if (c.aimbot_activation_type != "toggle" &&
-            c.aimbot_activation_type != "hold_enable" &&
-            c.aimbot_activation_type != "hold_disable") {
-            c.aimbot_activation_type = "toggle";
-        }
-        if (c.detection_morph_mode != "legacy" && c.detection_morph_mode != "stable") {
-            c.detection_morph_mode = "legacy";
-        }
-        if (c.color != "purple" && c.color != "yellow" && c.color != "red" && c.color != "custom") {
-            c.color = "custom";
-        }
-        if (c.mouse_api != "Serial" && c.mouse_api != "SendInput") {
-            c.mouse_api = "Serial";
-        }
-        if (c.abcurves_commitment_ms != 8 && c.abcurves_commitment_ms != 16 && c.abcurves_commitment_ms != 32) {
-            c.abcurves_commitment_ms = 16;
-        }
-        c.selected_mouse_button = std::clamp(c.selected_mouse_button, 0, 4);
-        c.trigger_button = std::clamp(c.trigger_button, 0, 4);
-        c.fovsize = std::clamp(c.fovsize, 2.0f, 320.0f);
-        c.deadzone_fovsize = std::clamp(c.deadzone_fovsize, 0.0f, 60.0f);
-        c.firing_deadzone_boost = std::clamp(c.firing_deadzone_boost, 0.0f, 20.0f);
-        c.head_estimate_ratio = std::clamp(c.head_estimate_ratio, 0.05f, 0.40f);
-        c.in_game_sens = std::clamp(c.in_game_sens, 0.01f, 10.0f);
-        c.mouse_dpi = std::clamp(c.mouse_dpi, 100.0f, 25600.0f);
-        c.abcurves_x_speed = std::clamp(c.abcurves_x_speed, 0.1f, 6.0f);
-        c.abcurves_y_speed = std::clamp(c.abcurves_y_speed, 0.1f, 6.0f);
-        c.abcurves_max_step = std::clamp(c.abcurves_max_step, 1.0f, 200.0f);
-        c.velocity_lead_gain = std::clamp(c.velocity_lead_gain, 0.0f, 2.0f);
-        c.velocity_lead_max_px = std::clamp(c.velocity_lead_max_px, 0.0f, 30.0f);
-        c.aim_offset_x = std::clamp(c.aim_offset_x, -40.0f, 40.0f);
-        c.aim_offset_y = std::clamp(c.aim_offset_y, -40.0f, 40.0f);
-        c.custom_hsv_min_h = std::clamp(c.custom_hsv_min_h, 0, 179);
-        c.custom_hsv_max_h = std::clamp(c.custom_hsv_max_h, 0, 179);
-        if (c.custom_hsv_min_h > c.custom_hsv_max_h) std::swap(c.custom_hsv_min_h, c.custom_hsv_max_h);
-        c.custom_hsv_min_s = std::clamp(c.custom_hsv_min_s, 0, 255);
-        c.custom_hsv_max_s = std::clamp(c.custom_hsv_max_s, 0, 255);
-        if (c.custom_hsv_min_s > c.custom_hsv_max_s) std::swap(c.custom_hsv_min_s, c.custom_hsv_max_s);
-        c.custom_hsv_min_v = std::clamp(c.custom_hsv_min_v, 0, 255);
-        c.custom_hsv_max_v = std::clamp(c.custom_hsv_max_v, 0, 255);
-        if (c.custom_hsv_min_v > c.custom_hsv_max_v) std::swap(c.custom_hsv_min_v, c.custom_hsv_max_v);
-        c.udp_port = std::clamp(c.udp_port, 1, 65535);
-        c.target_fps = std::clamp(c.target_fps, 15, 1000);
-        c.trigger_roi_size = std::clamp(c.trigger_roi_size, 2, 64);
-        c.trigger_min_pixels = std::clamp(c.trigger_min_pixels, 1, 500);
-        c.trigger_confirm_frames = std::clamp(c.trigger_confirm_frames, 1, 20);
+        AppConfig updated = config_store_.mutate([&](AppConfig& c) {
+            prev_udp_ip = c.udp_ip;
+            prev_udp_port = c.udp_port;
+            prev_serial = c.serial_port_mode;
 
-        config_store_.update(c);
+            auto get_bool = [&](const char* k, bool& v) { if (j.contains(k) && j[k].is_boolean()) v = j[k].get<bool>(); };
+            auto get_int = [&](const char* k, int& v) { if (j.contains(k) && j[k].is_number()) v = j[k].get<int>(); };
+            auto get_flt = [&](const char* k, float& v) {
+                if (j.contains(k) && j[k].is_number()) {
+                    float f = j[k].get<float>();
+                    if (std::isfinite(f)) v = f;
+                }
+            };
+            auto get_str = [&](const char* k, std::string& v) { if (j.contains(k) && j[k].is_string()) v = j[k].get<std::string>(); };
+
+            get_bool("enableaim", c.enableaim);
+            get_str("mode", c.mode);
+            get_str("aimbot_activation_type", c.aimbot_activation_type);
+            get_int("selected_mouse_button", c.selected_mouse_button);
+            get_flt("fovsize", c.fovsize);
+            get_bool("deadzone_fov_enabled", c.deadzone_fov_enabled);
+            get_flt("deadzone_fovsize", c.deadzone_fovsize);
+            get_flt("firing_deadzone_boost", c.firing_deadzone_boost);
+            get_flt("head_estimate_ratio", c.head_estimate_ratio);
+            get_flt("in_game_sens", c.in_game_sens);
+            get_flt("mouse_dpi", c.mouse_dpi);
+            get_int("abcurves_commitment_ms", c.abcurves_commitment_ms);
+            get_flt("abcurves_x_speed", c.abcurves_x_speed);
+            get_flt("abcurves_y_speed", c.abcurves_y_speed);
+            get_flt("abcurves_max_step", c.abcurves_max_step);
+            get_int("abcurves_seed", c.abcurves_seed);
+            get_bool("dynamic_capture_lag_enabled", c.dynamic_capture_lag_enabled);
+            get_bool("velocity_lead_enabled", c.velocity_lead_enabled);
+            get_flt("velocity_lead_gain", c.velocity_lead_gain);
+            get_flt("velocity_lead_max_px", c.velocity_lead_max_px);
+            get_flt("wm_gravity", c.wm_gravity);
+            get_flt("wm_wind", c.wm_wind);
+            get_flt("wm_min_step", c.wm_min_step);
+            get_flt("wm_max_step", c.wm_max_step);
+            get_flt("wm_distance_threshold", c.wm_distance_threshold);
+            get_bool("anti_smoke_enabled", c.anti_smoke_enabled);
+            get_bool("enable_target_temporal_smoothing", c.enable_target_temporal_smoothing);
+            get_bool("detection_anti_vfx_enabled", c.detection_anti_vfx_enabled);
+            get_bool("detection_hollow_filter_enabled", c.detection_hollow_filter_enabled);
+            get_bool("button_mask_enabled", c.button_mask_enabled);
+            get_bool("mask_left_button", c.mask_left_button);
+            get_bool("mask_right_button", c.mask_right_button);
+            get_bool("mask_middle_button", c.mask_middle_button);
+            get_bool("mask_side4_button", c.mask_side4_button);
+            get_bool("mask_side5_button", c.mask_side5_button);
+            get_bool("mouse_lock_main_x", c.mouse_lock_main_x);
+            get_bool("mouse_lock_main_y", c.mouse_lock_main_y);
+            get_str("mouse_api", c.mouse_api);
+            get_flt("pid_kp", c.pid_kp);
+            get_flt("pid_ki", c.pid_ki);
+            get_flt("pid_kd", c.pid_kd);
+            get_flt("pid_x_speed", c.pid_x_speed);
+            get_flt("pid_y_speed", c.pid_y_speed);
+            get_flt("max_step", c.max_step);
+            get_flt("aim_offsetX", c.aim_offset_x);
+            get_flt("aim_offsetY", c.aim_offset_y);
+            get_flt("aim_offset_x", c.aim_offset_x);
+            get_flt("aim_offset_y", c.aim_offset_y);
+            get_bool("trigger_enabled", c.trigger_enabled);
+            get_int("trigger_button", c.trigger_button);
+            get_int("trigger_roi_size", c.trigger_roi_size);
+            get_int("trigger_min_pixels", c.trigger_min_pixels);
+            get_int("trigger_confirm_frames", c.trigger_confirm_frames);
+            get_str("color", c.color);
+            get_str("detection_morph_mode", c.detection_morph_mode);
+            get_int("custom_hsv_min_h", c.custom_hsv_min_h);
+            get_int("custom_hsv_max_h", c.custom_hsv_max_h);
+            get_int("custom_hsv_min_s", c.custom_hsv_min_s);
+            get_int("custom_hsv_max_s", c.custom_hsv_max_s);
+            get_int("custom_hsv_min_v", c.custom_hsv_min_v);
+            get_int("custom_hsv_max_v", c.custom_hsv_max_v);
+            get_str("udp_ip", c.udp_ip);
+            get_int("udp_port", c.udp_port);
+            get_int("target_fps", c.target_fps);
+            get_str("serial_port_mode", c.serial_port_mode);
+        });
+
+        udp_changed = (updated.udp_ip != prev_udp_ip || updated.udp_port != prev_udp_port);
+        serial_changed = (updated.serial_port_mode != prev_serial);
+
         config_store_.save(config_store_.loaded_path());
         last_config_update_sec_.store(now_sec(), std::memory_order_relaxed);
+        if (udp_changed) engine_.reconnect_udp();
+        if (serial_changed) engine_.reconnect_mouse();
         return true;
     } catch (...) {
         return false;
@@ -983,7 +1032,14 @@ ApiResponse LocalWebServer::dispatch_api(const std::string& method,
         bool changed = false;
         bool cur = engine_.is_aim_toggle_active();
         if (c.aimbot_activation_type == "toggle") {
-            cur = engine_.toggle_aim_state();
+            if (!c.enableaim) {
+                config_store_.mutate([](AppConfig& cfg) { cfg.enableaim = true; });
+                config_store_.save(config_store_.loaded_path());
+                engine_.set_aim_toggle_state(true);
+                cur = true;
+            } else {
+                cur = engine_.toggle_aim_state();
+            }
             changed = true;
         }
         json resp = {
@@ -1058,35 +1114,59 @@ void LocalWebServer::handle_client(uintptr_t client_sock) {
     SOCKET s = static_cast<SOCKET>(client_sock);
     DWORD timeout_ms = 500;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout_ms), sizeof(timeout_ms));
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout_ms), sizeof(timeout_ms));
 
     std::string req;
     char buf[4096];
-    int n = recv(s, buf, sizeof(buf), 0);
-    if (n <= 0) return;
-    req.append(buf, n);
-
-    size_t header_end = req.find("\r\n\r\n");
+    const double deadline = now_sec() + 1.0;
+    size_t header_end = std::string::npos;
+    while (req.size() < 16384 && now_sec() < deadline) {
+        int n = recv(s, buf, sizeof(buf), 0);
+        if (n <= 0) break;
+        req.append(buf, n);
+        header_end = req.find("\r\n\r\n");
+        if (header_end != std::string::npos) break;
+    }
     if (header_end == std::string::npos) return;
 
+    const std::string headers = req.substr(0, header_end);
     size_t content_len = 0;
-    size_t cl_pos = req.find("Content-Length:");
-    if (cl_pos == std::string::npos) cl_pos = req.find("content-length:");
-    if (cl_pos != std::string::npos && cl_pos < header_end) {
-        content_len = static_cast<size_t>(std::strtoul(req.c_str() + cl_pos + 15, nullptr, 10));
+    const std::string cl_val = find_header_ci(headers, "content-length");
+    if (!cl_val.empty()) {
+        char* endptr = nullptr;
+        unsigned long long parsed = std::strtoull(cl_val.c_str(), &endptr, 10);
+        if (endptr == cl_val.c_str() || parsed > 65536ull) {
+            send_http_response(s, "413 Payload Too Large", "application/json", "{\"ok\":false}");
+            return;
+        }
+        content_len = static_cast<size_t>(parsed);
     }
-    while (req.size() < header_end + 4 + content_len && req.size() < 65536) {
+
+    const size_t body_start = header_end + 4;
+    while (req.size() - body_start < content_len && now_sec() < deadline) {
         int m = recv(s, buf, sizeof(buf), 0);
         if (m <= 0) break;
         req.append(buf, m);
     }
+    if (req.size() - body_start < content_len) return;
 
-    std::istringstream iss(req);
+    std::istringstream iss(headers);
     std::string method, raw_path;
     iss >> method >> raw_path;
+
+    // Block cross-site browser CSRF POST requests while allowing LAN PC1 same-origin & local CLI
+    if (method == "POST") {
+        std::string fetch_site = ascii_lower(find_header_ci(headers, "sec-fetch-site"));
+        if (fetch_site == "cross-site") {
+            send_http_response(s, "403 Forbidden", "application/json", "{\"ok\":false,\"error\":\"cross_site_blocked\"}");
+            return;
+        }
+    }
+
     // Strip query string if present
     size_t qpos = raw_path.find('?');
     std::string path = (qpos == std::string::npos) ? raw_path : raw_path.substr(0, qpos);
-    std::string body = (req.size() > header_end + 4) ? req.substr(header_end + 4) : "";
+    std::string body = req.substr(body_start, content_len);
 
     ApiResponse resp = dispatch_api(method, path, body);
     send_http_response(s, resp.status_text, resp.content_type, resp.body);

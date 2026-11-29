@@ -1,1 +1,0 @@
-"""UI tab modules package."""

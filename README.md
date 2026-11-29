@@ -1,28 +1,25 @@
-# CVM Ultimate (PC2 Minimal 144 FPS Edition)
+# MousebotCpp (C++17 x64)
 
-Công cụ nhận diện màu HSV độ trễ siêu thấp cho **Dual-PC (PC1 OBS xUDP → PC2 CVM-Ultimate + Serial/HID)**, tối ưu hóa cho 144 FPS và thao tác tối giản.
+Low-latency 2-PC color tracking and mouse control engine rewritten in **C++17 / AVX2 / Win32 + DirectX 11 (Dear ImGui)** with an embedded **Obsidian Tactical HUD** web interface (`http://127.0.0.1:8080` and LAN `http://<PC2-IP>:8080`).
 
-## Kiến trúc & Tính năng chính
+## Architecture Overview
 
-- **4 tab tối giản:** `General`, `Main Aimbot`, `Config`, `Debug` (mặc định giao diện `HUD` ít tải GIL; hỗ trợ chuyển Lite/Pro).
-- **3 chế độ Aim trọng tâm:** `ABCurves` (8/16ms C++ native), `Normal`, `WindMouse`. Các module thừa (`RCS`, `Triggerbot`, `Magnet Trigger`, `Sec Aimbot`, `Anti-Smoke`) đã được gỡ khỏi UI và khóa tắt ở runtime.
-- **Quick Profile chỉ đổi Main Aim:** Bấm đổi nhanh hồ sơ trên thanh HUD chỉ thay đổi thông số Aim và tự lưu, giữ nguyên phần cứng chuột (`Serial/COM`), cấu hình `UDP` và `HSV` đồng bộ OBS.
-- **Nhận luồng xUDP siêu thấp trễ (`src/capture/OBS_UDP.py`):**
-  - Hàng đợi size-1 (0 frame tồn đọng), fast-path 1 gói JPEG, buffer `8MB SO_RCVBUF`, timeout phân mảnh `5ms` có kiểm tra tổng byte, đồng bộ `frame_seq` tránh xử lý trùng frame.
-  - Giải mã trực tiếp bằng `ctypes` `turbojpeg.dll` (~0.3–0.5 ms/frame), tự fallback sang OpenCV nếu thiếu DLL.
-- **Nhận diện nhanh (`src/utils/detection.py` + `main.py`):**
-  - Tự dùng CPU AVX2/SIMD cho ảnh `<= 400×400` + crop ROI động quanh tâm FOV (~0.26 ms/frame ở `FOV=48`, 320×320).
-  - Đồng bộ HSV Purple chuẩn OBS xUDP v2.1 cho cả tầm gần lẫn 50m+: `[120, 95, 90] → [160, 255, 255]`.
-  - Tự động co giãn `aim_offsetX/Y` theo chiều cao bbox (`0.72 → 1.00`, tắt/bật trong `Main Aimbot → Offset → Distance Scaling (50m+)`).
+- **xUDP Receiver (`cpp/src/xudp_receiver.cpp`)**: Non-blocking WinSock2 UDP socket drain (latest-frame-only, zero FIFO backlog) + `<IHH` 8-byte fragment reassembly + `turbojpeg.dll` (`TJPF_BGR`) SIMD decode.
+- **HSV Detector (`cpp/src/hsv_detector.cpp`)**: AVX2/Q16 LUT BGR→HSV conversion, Dynamic FOV ROI crop, `legacy`/`stable` morphology, enclosed-area hollow outline filtering, multi-target splitting, anti-VFX filtering, and crown-refined head estimation.
+- **1 kHz Aim & Serial Output (`cpp/src/tracker_engine.cpp`, `abcurves_engine.cpp`, `serial_mouse.cpp`)**: Native `abcurves.dll` (C ABI v1.5: 8/16/32 ms models), `WindMouse` (`1A`), `Anti-Smoke` (`2B`), `Target Smoother` (`2C`), `Dynamic Capture Lag + Velocity Lead` (`2E`), `Button Masking + Axis Lock` (`4A`), Multi-Profile (`5A`), and `FILE_FLAG_OVERLAPPED` full-duplex MAKCU/CH34x Win32 serial I/O.
+- **Desktop UI + Embedded Web HUD (`cpp/src/ui_app.cpp`, `cpp/src/web_server.cpp`)**: Live `AIM TOGGLE: ON / OFF` banner, D3D11 preview tab, zero-dependency offline Web HUD with live FOV/ABCurves Canvas scope and REST JSON API.
 
-## Chạy trên PC2
+## Quick Start
 
-1. Chạy `run.bat` (dùng sẵn Python 3.11.9 trong `runtime\Scripts\python.exe`).
-2. Cấu hình PC1 OBS Studio theo `OBS-xUDP-Plugin\HUONG_DAN_SU_DUNG.txt` (`320×320`, `144 FPS`, `Port 5000`, bật `Enhance Purple Tones` + `Reduce Background Colors`).
-3. Trên PC2, bấm **START ENGINE** để kết nối chuột & UDP cổng `5000` *(lưu ý đóng `run_receiver.bat` trước khi kết nối)*.
+1. **Run directly**: double-click [`run.bat`](run.bat) (launches `cpp\build\Release\MousebotCpp.exe`).
+2. **Open Web Config HUD**:
+   - On PC2: `http://127.0.0.1:8080` (or click **Web Config** inside the app)
+   - On PC1 (LAN): `http://<PC2-IP>:8080` (allow TCP port `8080` in Windows Firewall on PC2)
+3. **1-Click Rebuild + Tests**: run [`build.bat`](build.bat) (requires Visual Studio 2022 C++ x64 BuildTools; CMake FetchContent requires internet only on first configure into `cpp/build/`).
 
-## Kiểm thử
+## Runtime Files
 
-```bat
-run_tests.bat
-```
+- `turbojpeg.dll` & `abcurves.dll` — native decoders/models automatically copied beside `MousebotCpp.exe` and `mousebot_tests.exe`
+- `config.json` — main persistent settings (atomic save)
+- `profiles/*.json` — Aim-only profile overlays (preserving Hardware / UDP / HSV)
+- Legacy Python archive backup tag in Git: `backup-before-python-cleanup`

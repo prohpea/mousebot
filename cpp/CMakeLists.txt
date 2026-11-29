@@ -80,24 +80,6 @@ if(MSVC)
     target_compile_options(MousebotCpp PRIVATE /O2 /arch:AVX2 /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN)
 endif()
 
-# Copy turbojpeg.dll and abcurves.dll next to MousebotCpp.exe / mousebot_tests.exe
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../turbojpeg.dll")
-    add_custom_command(TARGET MousebotCpp POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/../turbojpeg.dll"
-            "$<TARGET_FILE_DIR:MousebotCpp>/turbojpeg.dll"
-    )
-endif()
-
-set(ABCURVES_DLL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../venv/Lib/site-packages/abcurves_native/_native/abcurves.dll")
-if(EXISTS "${ABCURVES_DLL_PATH}")
-    add_custom_command(TARGET MousebotCpp POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${ABCURVES_DLL_PATH}"
-            "$<TARGET_FILE_DIR:MousebotCpp>/abcurves.dll"
-    )
-endif()
-
 # Unit tests + performance benchmark executable
 add_executable(mousebot_tests
     tests/test_core.cpp
@@ -106,10 +88,24 @@ target_link_libraries(mousebot_tests PRIVATE mousebot_core)
 if(MSVC)
     target_compile_options(mousebot_tests PRIVATE /O2 /arch:AVX2 /W3 /EHsc /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN)
 endif()
-if(EXISTS "${ABCURVES_DLL_PATH}")
-    add_custom_command(TARGET mousebot_tests POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${ABCURVES_DLL_PATH}"
-            "$<TARGET_FILE_DIR:mousebot_tests>/abcurves.dll"
-    )
-endif()
+
+# Copy turbojpeg.dll and abcurves.dll next to MousebotCpp.exe and mousebot_tests.exe
+set(TURBOJPEG_DLL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../turbojpeg.dll")
+set(ABCURVES_DLL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../abcurves.dll")
+
+foreach(_tgt IN ITEMS MousebotCpp mousebot_tests)
+    if(EXISTS "${TURBOJPEG_DLL_PATH}")
+        add_custom_command(TARGET ${_tgt} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${TURBOJPEG_DLL_PATH}"
+                "$<TARGET_FILE_DIR:${_tgt}>/turbojpeg.dll"
+        )
+    endif()
+    if(EXISTS "${ABCURVES_DLL_PATH}")
+        add_custom_command(TARGET ${_tgt} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${ABCURVES_DLL_PATH}"
+                "$<TARGET_FILE_DIR:${_tgt}>/abcurves.dll"
+        )
+    endif()
+endforeach()

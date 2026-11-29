@@ -262,15 +262,8 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         }
         if (done) break;
 
-        // Enable preview generation only while Preview tab is active
-        {
-            AppConfig cur = config_store.snapshot();
-            bool want_preview = (active_tab == 1);
-            if (cur.show_preview != want_preview) {
-                cur.show_preview = want_preview;
-                config_store.update(cur);
-            }
-        }
+        // Enable preview generation only while Preview tab is active (lock-free atomic, zero ConfigStore race)
+        engine.set_show_preview(active_tab == 1);
 
         if (active_tab == 1 && engine.copy_preview_if_newer(last_preview_seq, preview_frame)) {
             last_preview_seq = preview_frame.seq;
@@ -281,26 +274,34 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
-        // 5A: Profile switching via Arrow keys or Middle click (cycles real profiles/*.json,
-        // or Aim mode if only Default profile exists)
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow) ||
-            ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) {
+        // 5A: Profile/mode switching via Arrow keys (Middle-click scoped to PROFILE section below)
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
+            const int step = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? -1 : 1;
             profiles = config_store.list_profiles();
             if (profiles.size() > 1) {
-                int step = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? -1 : 1;
+                const std::string active_name = config_store.active_profile();
+                for (size_t i = 0; i < profiles.size(); ++i) {
+                    if (profiles[i] == active_name) {
+                        profile_idx = static_cast<int>(i);
+                        break;
+                    }
+                }
                 profile_idx = (profile_idx + step + static_cast<int>(profiles.size())) %
                               static_cast<int>(profiles.size());
-                config_store.load_profile_overlay(profiles[profile_idx]);
+                if (config_store.load_profile_overlay(profiles[profile_idx])) {
+                    web_server.notify_config_updated();
+                }
             } else {
                 static constexpr const char* kModes[4] = {"ABCurves", "WindMouse", "PID", "Normal"};
-                AppConfig cur = config_store.snapshot();
-                int mi = 0;
-                for (int i = 0; i < 4; ++i) {
-                    if (cur.mode == kModes[i]) mi = i;
-                }
-                int step = ImGui::IsKeyPressed(ImGuiKey_LeftArrow) ? -1 : 1;
-                cur.mode = kModes[(mi + step + 4) % 4];
-                config_store.update(cur);
+                config_store.mutate([&](AppConfig& cur) {
+                    int mi = 0;
+                    for (int i = 0; i < 4; ++i) {
+                        if (cur.mode == kModes[i]) mi = i;
+                    }
+                    cur.mode = kModes[(mi + step + 4) % 4];
+                });
+                config_store.save(config_store.loaded_path());
+                web_server.notify_config_updated();
             }
         }
 
@@ -410,10 +411,15 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
 
             char status_lbl[96];
             if (is_toggle_mode) {
-                std::snprintf(status_lbl, sizeof(status_lbl),
-                              "AIM TOGGLE: %s   [%s]",
-                              (cur_cfg.enableaim && toggle_on) ? "ON" : "OFF",
-                              kBtnNames[btn_idx]);
+                if (!cur_cfg.enableaim) {
+                    std::snprintf(status_lbl, sizeof(status_lbl),
+                                  "AIM DISABLED (Click ON)   [%s]", kBtnNames[btn_idx]);
+                } else {
+                    std::snprintf(status_lbl, sizeof(status_lbl),
+                                  "AIM TOGGLE: %s   [%s]",
+                                  toggle_on ? "ON" : "OFF",
+                                  kBtnNames[btn_idx]);
+                }
             } else {
                 std::snprintf(status_lbl, sizeof(status_lbl),
                               "AIM HOLD: %s   [%s]",
@@ -440,7 +446,14 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
             ImGui::PushStyleColor(ImGuiCol_Text, col_txt);
             if (ImGui::Button(status_lbl, ImVec2(banner_w > 120.0f ? banner_w : 120.0f, 34.0f))) {
                 if (is_toggle_mode) {
-                    engine.toggle_aim_state();
+                    if (!cur_cfg.enableaim) {
+                        config_store.mutate([](AppConfig& cfg) { cfg.enableaim = true; });
+                        config_store.save(config_store.loaded_path());
+                        web_server.notify_config_updated();
+                        engine.set_aim_toggle_state(true);
+                    } else {
+                        engine.toggle_aim_state();
+                    }
                 }
             }
             if (is_toggle_mode && ImGui::IsItemHovered()) {
@@ -495,13 +508,13 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                 ImGui::Text("%dm %ds ago", age_s / 60, age_s % 60);
             }
 
-            // Row 4: Web UI status (replaces Expires)
+            // Row 4: Web UI status (shows LAN IPv4 for PC1 + localhost)
             ImGui::SetCursorPosX(pad_x);
             draw_status_dot(web_server.is_running());
             ImGui::SameLine(pad_x + 22.0f);
             ImGui::TextDisabled("Web UI");
             ImGui::SameLine(pad_x + col_val);
-            ImGui::Text("%s", web_server.url().c_str());
+            ImGui::Text("%s", web_server.lan_url().c_str());
 
             ImGui::Dummy(ImVec2(0, 10));
             ImGui::SetCursorPosX(pad_x);
@@ -553,7 +566,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
             ImGui::Text("%s  (%s)", active_prof.c_str(), cur_cfg.mode.c_str());
             ImGui::Dummy(ImVec2(0, 4));
             ImGui::SetCursorPosX(pad_x);
-            ImGui::TextDisabled("Arrow keys or middle click to switch");
+            ImGui::TextDisabled("Left / Right Arrow keys to switch");
         } else {
             // PREVIEW TAB
             ImGui::SetCursorPos(ImVec2(16, 54));

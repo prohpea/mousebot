@@ -29,7 +29,9 @@ public:
 
     bool is_running() const { return running_.load(std::memory_order_relaxed); }
     std::string url() const { return url_; }
+    std::string lan_url() const { return lan_url_; }
     double last_config_update_sec() const { return last_config_update_sec_.load(std::memory_order_relaxed); }
+    void notify_config_updated();
 
     // Public testable JSON builders & API dispatcher
     std::string build_state_json() const;
@@ -47,9 +49,11 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<double> last_config_update_sec_{0.0};
+    std::atomic<int> active_clients_{0};
     uintptr_t listen_sock_ = ~static_cast<uintptr_t>(0);
     std::thread server_thread_;
     std::string url_ = "http://127.0.0.1:8080";
+    std::string lan_url_ = "http://127.0.0.1:8080";
 };
 
 } // namespace mousebot

@@ -85,6 +85,8 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "firing_deadzone_boost", c.firing_deadzone_boost);
     read_opt(j, "aim_offsetX", c.aim_offset_x);
     read_opt(j, "aim_offsetY", c.aim_offset_y);
+    read_opt(j, "aim_offset_x", c.aim_offset_x);
+    read_opt(j, "aim_offset_y", c.aim_offset_y);
     read_opt(j, "aim_offset_distance_scaling", c.aim_offset_distance_scaling);
     read_opt(j, "aim_offset_ref_height", c.aim_offset_ref_height);
     read_opt(j, "mouse_lock_main_x", c.mouse_lock_main_x);
@@ -123,9 +125,12 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "pid_x_speed", c.pid_x_speed);
     read_opt(j, "pid_y_speed", c.pid_y_speed);
     read_opt(j, "pid_max_output", c.pid_max_output);
+    read_opt(j, "normal_x_speed", c.normal_x_speed);
+    read_opt(j, "normal_y_speed", c.normal_y_speed);
     read_opt(j, "normalsmooth", c.normalsmooth);
     read_opt(j, "normalsmoothfov", c.normalsmoothfov);
     c.max_step = c.abcurves_max_step;
+    read_opt(j, "max_step", c.max_step);
 
     read_opt(j, "wm_gravity", c.wm_gravity);
     read_opt(j, "wm_wind", c.wm_wind);
@@ -156,6 +161,8 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "rcs_release_y_enabled", c.rcs_release_y_enabled);
     read_opt(j, "rcs_release_y_duration", c.rcs_release_y_duration);
 
+    read_opt(j, "trigger_enabled", c.trigger_enabled);
+    read_opt(j, "trigger_button", c.trigger_button);
     read_opt(j, "trigger_type", c.trigger_type);
     read_opt(j, "trigger_activation_type", c.trigger_activation_type);
     read_opt(j, "tbfovsize", c.tbfovsize);
@@ -183,14 +190,7 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "serial_port_mode", c.serial_port_mode);
     read_opt(j, "auto_connect_mouse_api", c.auto_connect_mouse_api);
 
-    c.udp_port = clamp_int(c.udp_port, 1, 65535);
-    c.target_fps = clamp_int(c.target_fps, 15, 1000);
-    c.custom_hsv_min_h = clamp_int(c.custom_hsv_min_h, 0, 179);
-    c.custom_hsv_max_h = clamp_int(c.custom_hsv_max_h, 0, 179);
-    c.custom_hsv_min_s = clamp_int(c.custom_hsv_min_s, 0, 255);
-    c.custom_hsv_max_s = clamp_int(c.custom_hsv_max_s, 0, 255);
-    c.custom_hsv_min_v = clamp_int(c.custom_hsv_min_v, 0, 255);
-    c.custom_hsv_max_v = clamp_int(c.custom_hsv_max_v, 0, 255);
+    ConfigStore::clamp_config(c);
 }
 
 fs::path resolve_profiles_dir(const std::string& config_path) {
@@ -314,8 +314,11 @@ bool ConfigStore::save(const std::string& path) const {
     j["pid_x_speed"] = c.pid_x_speed;
     j["pid_y_speed"] = c.pid_y_speed;
     j["pid_max_output"] = c.pid_max_output;
+    j["normal_x_speed"] = c.normal_x_speed;
+    j["normal_y_speed"] = c.normal_y_speed;
     j["normalsmooth"] = c.normalsmooth;
     j["normalsmoothfov"] = c.normalsmoothfov;
+    j["max_step"] = c.max_step;
 
     j["wm_gravity"] = c.wm_gravity;
     j["wm_wind"] = c.wm_wind;
@@ -343,6 +346,8 @@ bool ConfigStore::save(const std::string& path) const {
     j["rcs_release_y_enabled"] = c.rcs_release_y_enabled;
     j["rcs_release_y_duration"] = c.rcs_release_y_duration;
 
+    j["trigger_enabled"] = c.trigger_enabled;
+    j["trigger_button"] = c.trigger_button;
     j["trigger_type"] = c.trigger_type;
     j["trigger_activation_type"] = c.trigger_activation_type;
     j["tbfovsize"] = c.tbfovsize;
@@ -386,9 +391,81 @@ bool ConfigStore::save(const std::string& path) const {
     return true;
 }
 
+bool ConfigStore::is_valid_serial_port_mode(const std::string& mode) {
+    if (mode.empty() || mode.size() > 16) return false;
+    std::string up = mode;
+    for (char& ch : up) {
+        if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+    }
+    if (up == "AUTO") return true;
+    if (up.size() >= 4 && up.size() <= 6 && up.rfind("COM", 0) == 0) {
+        for (size_t i = 3; i < up.size(); ++i) {
+            if (up[i] < '0' || up[i] > '9') return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+void ConfigStore::clamp_config(AppConfig& c) {
+    if (c.aimbot_activation_type != "toggle" &&
+        c.aimbot_activation_type != "hold_enable" &&
+        c.aimbot_activation_type != "hold_disable") {
+        c.aimbot_activation_type = "toggle";
+    }
+    if (c.detection_morph_mode != "legacy" && c.detection_morph_mode != "stable") {
+        c.detection_morph_mode = "legacy";
+    }
+    if (c.color != "purple" && c.color != "yellow" && c.color != "red" && c.color != "custom") {
+        c.color = "custom";
+    }
+    if (c.mouse_api != "Serial" && c.mouse_api != "SendInput") {
+        c.mouse_api = "Serial";
+    }
+    if (!is_valid_serial_port_mode(c.serial_port_mode)) {
+        c.serial_port_mode = "Auto";
+    }
+    if (c.abcurves_commitment_ms != 8 && c.abcurves_commitment_ms != 16 && c.abcurves_commitment_ms != 32) {
+        c.abcurves_commitment_ms = 16;
+    }
+    c.selected_mouse_button = clamp_int(c.selected_mouse_button, 0, 4);
+    c.trigger_button = clamp_int(c.trigger_button, 0, 4);
+    c.fovsize = std::clamp(c.fovsize, 2.0f, 320.0f);
+    c.deadzone_fovsize = std::clamp(c.deadzone_fovsize, 0.0f, 60.0f);
+    c.firing_deadzone_boost = std::clamp(c.firing_deadzone_boost, 0.0f, 20.0f);
+    c.head_estimate_ratio = std::clamp(c.head_estimate_ratio, 0.05f, 0.40f);
+    c.in_game_sens = std::clamp(c.in_game_sens, 0.01f, 10.0f);
+    c.mouse_dpi = std::clamp(c.mouse_dpi, 100.0f, 25600.0f);
+    c.abcurves_x_speed = std::clamp(c.abcurves_x_speed, 0.1f, 6.0f);
+    c.abcurves_y_speed = std::clamp(c.abcurves_y_speed, 0.1f, 6.0f);
+    c.abcurves_max_step = std::clamp(c.abcurves_max_step, 1.0f, 200.0f);
+    c.velocity_lead_gain = std::clamp(c.velocity_lead_gain, 0.0f, 2.0f);
+    c.velocity_lead_max_px = std::clamp(c.velocity_lead_max_px, 0.0f, 30.0f);
+    c.aim_offset_x = std::clamp(c.aim_offset_x, -40.0f, 40.0f);
+    c.aim_offset_y = std::clamp(c.aim_offset_y, -40.0f, 40.0f);
+    c.normal_x_speed = std::clamp(c.normal_x_speed, 0.05f, 10.0f);
+    c.normal_y_speed = std::clamp(c.normal_y_speed, 0.05f, 10.0f);
+    c.normalsmooth = std::clamp(c.normalsmooth, 1.0f, 60.0f);
+    c.max_step = std::clamp(c.max_step, 1.0f, 200.0f);
+    c.udp_port = clamp_int(c.udp_port, 1, 65535);
+    c.target_fps = clamp_int(c.target_fps, 15, 1000);
+    c.trigger_roi_size = clamp_int(c.trigger_roi_size, 2, 64);
+    c.trigger_min_pixels = clamp_int(c.trigger_min_pixels, 1, 500);
+    c.trigger_confirm_frames = clamp_int(c.trigger_confirm_frames, 1, 20);
+    c.custom_hsv_min_h = clamp_int(c.custom_hsv_min_h, 0, 179);
+    c.custom_hsv_max_h = clamp_int(c.custom_hsv_max_h, 0, 179);
+    if (c.custom_hsv_min_h > c.custom_hsv_max_h) std::swap(c.custom_hsv_min_h, c.custom_hsv_max_h);
+    c.custom_hsv_min_s = clamp_int(c.custom_hsv_min_s, 0, 255);
+    c.custom_hsv_max_s = clamp_int(c.custom_hsv_max_s, 0, 255);
+    if (c.custom_hsv_min_s > c.custom_hsv_max_s) std::swap(c.custom_hsv_min_s, c.custom_hsv_max_s);
+    c.custom_hsv_min_v = clamp_int(c.custom_hsv_min_v, 0, 255);
+    c.custom_hsv_max_v = clamp_int(c.custom_hsv_max_v, 0, 255);
+    if (c.custom_hsv_min_v > c.custom_hsv_max_v) std::swap(c.custom_hsv_min_v, c.custom_hsv_max_v);
+}
+
 bool ConfigStore::is_valid_profile_name(const std::string& name) {
     if (name.empty() || name.size() > 64) return false;
-    if (name[0] == '.' || name.find("..") != std::string::npos) return false;
+    if (name.front() == '.' || name.back() == '.' || name.find("..") != std::string::npos) return false;
     for (unsigned char ch : name) {
         bool ok = (ch >= 'A' && ch <= 'Z') ||
                   (ch >= 'a' && ch <= 'z') ||
@@ -396,15 +473,32 @@ bool ConfigStore::is_valid_profile_name(const std::string& name) {
                   ch == '_' || ch == '-' || ch == '.';
         if (!ok) return false;
     }
+    // Block Win32 reserved device names (e.g. CON, PRN, AUX, NUL, COM1, LPT1)
+    std::string stem = name;
+    size_t dot = stem.find('.');
+    if (dot != std::string::npos) stem = stem.substr(0, dot);
+    for (char& ch : stem) {
+        if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+    }
+    static constexpr const char* kReserved[] = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+    for (const char* r : kReserved) {
+        if (stem == r) return false;
+    }
     return true;
 }
 
 std::vector<std::string> ConfigStore::list_profiles() const {
     std::vector<std::string> names = {"Default"};
     fs::path pdir = resolve_profiles_dir(loaded_path());
-    if (fs::is_directory(pdir)) {
-        for (const auto& entry : fs::directory_iterator(pdir)) {
-            if (entry.is_regular_file() && entry.path().extension() == ".json") {
+    std::error_code ec;
+    if (fs::is_directory(pdir, ec)) {
+        for (const auto& entry : fs::directory_iterator(pdir, fs::directory_options::skip_permission_denied, ec)) {
+            if (ec) break;
+            if (!entry.is_symlink(ec) && entry.is_regular_file(ec) && entry.path().extension() == ".json") {
                 std::string stem = entry.path().stem().string();
                 if (stem != "Default" && is_valid_profile_name(stem)) names.push_back(stem);
             }

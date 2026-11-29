@@ -49,14 +49,19 @@ public:
 
 private:
     void listener_loop();
+    bool connect_locked(const std::string& port_or_auto);
+    void disconnect_locked();
     bool write_raw(const void* data, size_t len);
     bool probe_km_version(void* handle);
+    static bool is_valid_com_port(const std::string& port);
     static void* open_com_handle(const std::string& port_name, int baud, int read_timeout_ms);
 
     void* handle_ = nullptr;         // HANDLE opened with FILE_FLAG_OVERLAPPED
     void* read_event_ = nullptr;     // Manual-reset OVERLAPPED event for listener_loop
     void* write_event_ = nullptr;    // Manual-reset OVERLAPPED event for write_raw
+    mutable std::mutex lifecycle_mutex_;
     mutable std::mutex write_mutex_; // Protects concurrent writes ONLY (never blocks on reads!)
+    mutable std::mutex lock_mutex_;
     mutable std::mutex info_mutex_;
     std::atomic<bool> connected_{false};
     std::atomic<bool> stop_listener_{false};

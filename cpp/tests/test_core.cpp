@@ -407,7 +407,8 @@ void test_1khz_timer_and_udp_drain_latency() {
     // 2. End-to-end TurboJPEG encode -> xUDP loopback burst -> non-blocking drain -> decode -> HSV detect
     HMODULE tj = LoadLibraryA("turbojpeg.dll");
     if (!tj) tj = LoadLibraryA("..\\..\\..\\turbojpeg.dll");
-    if (tj) {
+    assert(tj != nullptr);
+    {
         using tjInitCompressFn = void* (*)();
         using tjCompress2Fn = int (*)(void*, const unsigned char*, int, int, int, int,
                                       unsigned char**, unsigned long*, int, int, int);
@@ -482,15 +483,13 @@ void test_1khz_timer_and_udp_drain_latency() {
                   << " ms, pkts=" << st.packets_received << ", decode=" << st.decode_ms
                   << " ms, age=" << st.frame_age_ms << " ms, drained=" << st.drained_drops
                   << ", backend=" << st.decoder_backend << ")\n";
-    } else {
-        std::cout << "[PASS] test_1khz_timer_and_udp_drain_latency (1kHz_tick=" << avg_tick_ms
-                  << " ms, turbojpeg skipped)\n";
     }
 }
 
 void test_toggle_status_readonly_and_json() {
     ConfigStore store;
-    store.load("cpp/build/Release/_test_tmp_config.json"); // isolate from workspace config.json
+    const std::string tmp_cfg = "_test_tmp_config.json";
+    store.load(tmp_cfg); // isolate from workspace config.json
     AppConfig cfg = store.snapshot();
     cfg.enableaim = true;
     cfg.aimbot_activation_type = "toggle";
@@ -549,8 +548,8 @@ void test_toggle_status_readonly_and_json() {
     assert(!engine.is_aim_toggle_active());
     assert(!engine.is_aim_armed());
 
-    // 5. Path traversal protection on POST /api/profile/load and /api/profile/save
-    for (const char* bad : {"../config", "..\\config", "a/b", ".hidden", "bad:name", ""}) {
+    // 5. Path traversal + Win32 reserved device name protection on /api/profile/*
+    for (const char* bad : {"../config", "..\\config", "a/b", ".hidden", "bad:name", "", "CON", "NUL", "COM1", "LPT1.txt", "trail."}) {
         nlohmann::json req = {{"name", bad}};
         auto r_load = web.dispatch_api("POST", "/api/profile/load", req.dump());
         assert(r_load.status_code == 400);
@@ -558,15 +557,24 @@ void test_toggle_status_readonly_and_json() {
         assert(r_save.status_code == 400);
     }
 
-    // 6. POST /api/config strict clamping + atomic save
-    auto r_cfg = web.dispatch_api("POST", "/api/config",
-                                  R"({"fovsize":9999,"custom_hsv_min_h":500,"abcurves_commitment_ms":99,"firing_deadzone_boost":4.5})");
+    // 6. POST /api/config strict clamping + persistence (including trigger_enabled, normal_x_speed, serial_port_mode)
+    auto r_cfg = web.dispatch_api(
+        "POST", "/api/config",
+        R"({"fovsize":9999,"custom_hsv_min_h":500,"abcurves_commitment_ms":99,"firing_deadzone_boost":4.5,"trigger_enabled":true,"trigger_button":2,"serial_port_mode":"PIPE\\evil"})");
     assert(r_cfg.status_code == 200);
     AppConfig clamped = store.snapshot();
     assert(clamped.fovsize <= 320.0f);
     assert(clamped.custom_hsv_min_h <= 179);
     assert(clamped.abcurves_commitment_ms == 16);
     assert(std::abs(clamped.firing_deadzone_boost - 4.5f) < 1e-4f);
+    assert(clamped.trigger_enabled == true);
+    assert(clamped.trigger_button == 2);
+    assert(clamped.serial_port_mode == "Auto"); // malicious non-COM string rejected
+
+    ConfigStore reloaded;
+    assert(reloaded.load("_test_tmp_config.json"));
+    assert(reloaded.snapshot().trigger_enabled == true);
+    assert(reloaded.snapshot().trigger_button == 2);
 
     // 7. POST /api/unlock clears MAKCU locks & axis locks
     auto r_unlock = web.dispatch_api("POST", "/api/unlock", "");
@@ -574,9 +582,56 @@ void test_toggle_status_readonly_and_json() {
     AppConfig after_unlock = store.snapshot();
     assert(!after_unlock.mouse_lock_main_x && !after_unlock.mouse_lock_main_y);
     assert(!after_unlock.button_mask_enabled);
-    DeleteFileA("cpp\\build\\Release\\_test_tmp_config.json");
+    DeleteFileA("_test_tmp_config.json");
 
     std::cout << "[PASS] test_toggle_status_readonly_and_json\n";
+}
+
+void test_runtime_assets_loaded() {
+    const char* cfg_candidates[] = {"config.json", "..\\..\\..\\config.json"};
+    std::string cfg_path;
+    for (const char* p : cfg_candidates) {
+        if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) {
+            cfg_path = p;
+            break;
+        }
+    }
+    assert(!cfg_path.empty());
+
+    ConfigStore prod;
+    assert(prod.load(cfg_path));
+    AppConfig base = prod.snapshot();
+    auto profs = prod.list_profiles();
+    bool has_prohpea = false;
+    for (const auto& p : profs) {
+        if (p == "prohpea") has_prohpea = true;
+    }
+    assert(has_prohpea);
+    assert(prod.load_profile_overlay("prohpea"));
+    AppConfig overlaid = prod.snapshot();
+    // Safe overlay must keep hardware/UDP/HSV unchanged
+    assert(overlaid.udp_ip == base.udp_ip);
+    assert(overlaid.udp_port == base.udp_port);
+    assert(overlaid.color == base.color);
+
+    // Negative xUDP fragment checks: timeout drop & oversize-claim rejection
+    XUdpFragmentAssembler bad_asm(0.005);
+    std::vector<uint8_t> bogus(16, 0);
+    uint32_t huge_sz = 9000000u;
+    uint16_t fidx = 0, fcnt = 2; // 2 fragments cannot carry 9 MB!
+    std::memcpy(bogus.data(), &huge_sz, 4);
+    std::memcpy(bogus.data() + 4, &fidx, 2);
+    std::memcpy(bogus.data() + 6, &fcnt, 2);
+    std::vector<uint8_t> out_j;
+    bool is_f = false;
+    assert(!bad_asm.try_reassemble(bogus.data(), bogus.size(), 1.0, out_j, is_f));
+    assert(!is_f);
+
+    assert(ConfigStore::is_valid_serial_port_mode("Auto"));
+    assert(ConfigStore::is_valid_serial_port_mode("COM12"));
+    assert(!ConfigStore::is_valid_serial_port_mode("PIPE\\evil"));
+
+    std::cout << "[PASS] test_runtime_assets_loaded (profiles=" << profs.size() << ", config.json OK)\n";
 }
 
 int main() {
@@ -590,6 +645,7 @@ int main() {
     test_hollow_thin_outline_and_strafe_responsiveness();
     test_1khz_timer_and_udp_drain_latency();
     test_toggle_status_readonly_and_json();
+    test_runtime_assets_loaded();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;

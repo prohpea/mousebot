@@ -1,2 +1,0 @@
-# Capture package initialization
-
