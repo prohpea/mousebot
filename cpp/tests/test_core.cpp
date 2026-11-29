@@ -1,0 +1,596 @@
+#include "abcurves_engine.hpp"
+#include "aim_controller.hpp"
+#include "config.hpp"
+#include "hsv_detector.hpp"
+#include "tracker_engine.hpp"
+#include "tracking_assist.hpp"
+#include "web_server.hpp"
+#include "xudp_receiver.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <mmsystem.h>
+#include <immintrin.h>
+
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+#include <thread>
+#include <vector>
+
+#undef assert
+#define assert(cond)                                                                               \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            std::cerr << "[FAIL] Assertion failed at " << __FILE__ << ":" << __LINE__ << ": "      \
+                      << #cond << "\n";                                                            \
+            std::exit(1);                                                                          \
+        }                                                                                          \
+    } while (0)
+
+using namespace mousebot;
+
+namespace {
+
+void paint_rect_bgr(std::vector<uint8_t>& bgr, int w, int h,
+                    int rx, int ry, int rw, int rh,
+                    uint8_t b, uint8_t g, uint8_t r) {
+    for (int y = ry; y < ry + rh && y < h; ++y) {
+        if (y < 0) continue;
+        for (int x = rx; x < rx + rw && x < w; ++x) {
+            if (x < 0) continue;
+            size_t off = (static_cast<size_t>(y) * w + x) * 3;
+            bgr[off + 0] = b;
+            bgr[off + 1] = g;
+            bgr[off + 2] = r;
+        }
+    }
+}
+
+void test_bgr_to_hsv() {
+    uint8_t h = 0, s = 0, v = 0;
+    // Pure purple (BGR = 255, 0, 200) -> H around 143, S=255, V=255
+    HsvDetector::bgr_to_hsv_pixel(255, 0, 200, h, s, v);
+    assert(h >= 135 && h <= 155);
+    assert(s == 255);
+    assert(v == 255);
+
+    // Pure yellow (BGR = 0, 255, 255) -> H=30, S=255, V=255
+    HsvDetector::bgr_to_hsv_pixel(0, 255, 255, h, s, v);
+    assert(h == 30 && s == 255 && v == 255);
+    std::cout << "[PASS] test_bgr_to_hsv\n";
+}
+
+void test_xudp_fragment_reassembly() {
+    XUdpFragmentAssembler asm_(0.005);
+    const uint32_t total_size = 70000;
+    std::vector<uint8_t> payload(total_size, 0xAB);
+    payload[0] = 0xFF;
+    payload[1] = 0xD8;
+    payload[total_size - 2] = 0xFF;
+    payload[total_size - 1] = 0xD9;
+
+    const uint16_t total_frags = 2;
+    const size_t half = total_size / 2;
+
+    std::vector<uint8_t> out;
+    bool is_frag = false;
+
+    for (uint16_t idx = 0; idx < total_frags; ++idx) {
+        std::vector<uint8_t> pkt(8 + half);
+        std::memcpy(pkt.data(), &total_size, 4);
+        std::memcpy(pkt.data() + 4, &idx, 2);
+        std::memcpy(pkt.data() + 6, &total_frags, 2);
+        std::memcpy(pkt.data() + 8, payload.data() + idx * half, half);
+
+        bool done = asm_.try_reassemble(pkt.data(), pkt.size(), 1.0 + idx * 0.001, out, is_frag);
+        assert(is_frag);
+        if (idx == 0) {
+            assert(!done);
+        } else {
+            assert(done);
+            assert(out.size() == total_size);
+            assert(out[0] == 0xFF && out[1] == 0xD8);
+        }
+    }
+    std::cout << "[PASS] test_xudp_fragment_reassembly\n";
+}
+
+void paint_outline_bgr(std::vector<uint8_t>& bgr, int w, int h,
+                       int rx, int ry, int rw, int rh, int thick,
+                       uint8_t b, uint8_t g, uint8_t r) {
+    paint_rect_bgr(bgr, w, h, rx, ry, rw, thick, b, g, r);
+    paint_rect_bgr(bgr, w, h, rx, ry + rh - thick, rw, thick, b, g, r);
+    paint_rect_bgr(bgr, w, h, rx, ry, thick, rh, b, g, r);
+    paint_rect_bgr(bgr, w, h, rx + rw - thick, ry, thick, rh, b, g, r);
+}
+
+void test_hsv_detect_and_split_wide() {
+    const int W = 320, H = 320;
+    std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 20);
+
+    // Draw two adjacent hollow purple player outlines (like real Valorant enemies) joined at lower waist
+    paint_outline_bgr(bgr, W, H, 120, 120, 24, 60, 4, 255, 0, 200);
+    paint_outline_bgr(bgr, W, H, 156, 120, 24, 60, 4, 255, 0, 200);
+    paint_rect_bgr(bgr, W, H, 144, 162, 12, 8, 255, 0, 200);
+
+    AppConfig cfg;
+    cfg.color = "purple";
+    cfg.detection_morph_mode = "stable";
+    cfg.fovsize = 60.0f;
+
+    HsvDetector det;
+    auto res = det.detect(bgr.data(), W, H, cfg, false, 0, 0, false);
+    assert(res.targets.size() == 2);
+    std::cout << "[PASS] test_hsv_detect_and_split_wide (targets=" << res.targets.size()
+              << ", " << res.detect_ms << " ms)\n";
+}
+
+void test_anti_vfx_and_crown_head_refinement() {
+    const int W = 320, H = 320;
+    std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 20);
+
+    // 1. Solid square purple orb (Reyna Leer VFX) -> must be REJECTED by hollow/anti-VFX filter
+    paint_rect_bgr(bgr, W, H, 140, 140, 36, 36, 255, 0, 200);
+
+    AppConfig cfg;
+    cfg.color = "purple";
+    cfg.detection_morph_mode = "stable";
+    cfg.fovsize = 40.0f;
+
+    HsvDetector det;
+    auto orb_res = det.detect(bgr.data(), W, H, cfg);
+    assert(orb_res.targets.empty());
+
+    // 2. Real hollow enemy with narrow head crown at x=150..162 and wide outstretched arm x=150..186
+    std::fill(bgr.begin(), bgr.end(), 20);
+    // Narrow head crown (top 12%): x=150..162, y=110..120 -> true head center X = 156
+    paint_rect_bgr(bgr, W, H, 150, 110, 12, 10, 255, 0, 200);
+    // Hollow torso + outstretched right arm/gun below head
+    paint_outline_bgr(bgr, W, H, 146, 120, 40, 56, 4, 255, 0, 200);
+
+    det.reset_temporal_state();
+    auto enemy_res = det.detect(bgr.data(), W, H, cfg);
+    assert(enemy_res.targets.size() == 1);
+    // Bbox center would be ~166, but crown refinement must pull head_x close to ~156!
+    assert(std::abs(enemy_res.targets[0].head_x - 156.0f) < 4.5f);
+    std::cout << "[PASS] test_anti_vfx_and_crown_head_refinement (head_x="
+              << enemy_res.targets[0].head_x << " vs true=156)\n";
+}
+
+void test_aim_and_trigger_controllers() {
+    AppConfig cfg;
+    cfg.fovsize = 40.0f;
+    cfg.deadzone_fov_enabled = true;
+    cfg.deadzone_fovsize = 2.5f;
+    cfg.mode = "PID";
+
+    AimController aim;
+    // Inside deadzone -> no move
+    auto s0 = aim.compute(1.0f, 1.0f, 0.007, cfg);
+    assert(!s0.moved);
+
+    // Valid target -> moves towards +X, -Y
+    auto s1 = aim.compute(20.0f, -10.0f, 0.007, cfg);
+    assert(s1.moved && s1.dx > 0 && s1.dy <= 0);
+
+    // Triggerbot confirm frames
+    cfg.trigger_enabled = true;
+    cfg.trigger_confirm_frames = 2;
+    cfg.trigger_min_pixels = 4;
+    TriggerbotController trig;
+    assert(!trig.update(6, 1.000, cfg, true));
+    assert(trig.update(6, 1.007, cfg, true));
+    assert(!trig.update(6, 1.014, cfg, true)); // cooldown active
+    std::cout << "[PASS] test_aim_and_trigger_controllers\n";
+}
+
+void benchmark_hsv_320x320() {
+    const int W = 320, H = 320;
+    std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 25);
+    paint_outline_bgr(bgr, W, H, 145, 130, 26, 64, 4, 255, 0, 200);
+
+    AppConfig cfg;
+    cfg.color = "purple";
+    cfg.detection_morph_mode = "stable";
+    cfg.fovsize = 25.0f; // Matches user's config.json (triggers Dynamic FOV ROI 146x230)
+
+    HsvDetector det;
+    // Warmup
+    for (int i = 0; i < 10; ++i) det.detect(bgr.data(), W, H, cfg);
+
+    constexpr int kIters = 200;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < kIters; ++i) {
+        auto r = det.detect(bgr.data(), W, H, cfg);
+        assert(!r.targets.empty());
+    }
+    const double total_ms = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - t0)
+                                .count();
+    const double avg_ms = total_ms / kIters;
+    std::cout << "[BENCH] 320x320 Dynamic-ROI HSV+Morph+AntiVFX+Crown (" << kIters << " iters): avg = "
+              << avg_ms << " ms/frame (" << (1000.0 / avg_ms) << " FPS max)\n";
+}
+
+} // namespace
+
+void test_abcurves_native_closed_loop() {
+    AppConfig cfg;
+    cfg.mode = "ABCurves";
+    cfg.in_game_sens = 0.23f;
+    cfg.mouse_dpi = 1100.0f;
+    cfg.abcurves_commitment_ms = 16;
+    cfg.abcurves_x_speed = 1.5f;
+    cfg.abcurves_y_speed = 1.05f;
+    cfg.abcurves_max_step = 35.0f;
+    cfg.abcurves_seed = 942;
+
+    AbCurvesController abc;
+    bool ok = abc.init(cfg.abcurves_commitment_ms, cfg.abcurves_seed);
+    assert(ok && abc.is_ready());
+
+    // Simulate closed-loop tracking towards a target at (+40 px, -15 px) over 20 frames @ 144 Hz
+    double rem_x = 40.0;
+    double rem_y = -15.0;
+    int total_steps = 0;
+    int sum_dx = 0;
+    int sum_dy = 0;
+
+    const auto t0 = std::chrono::steady_clock::now();
+    for (int f = 0; f < 20; ++f) {
+        double sim_t = 1.0 + f * 0.007;
+        auto out = abc.step(static_cast<float>(rem_x), static_cast<float>(rem_y), sim_t, cfg);
+        assert(out.used_native);
+        total_steps += static_cast<int>(out.steps.size());
+        sum_dx += out.total_dx;
+        sum_dy += out.total_dy;
+        // Approximate plant feedback (~2.1 counts/px)
+        rem_x -= out.total_dx / 2.1;
+        rem_y -= out.total_dy / 1.5;
+    }
+    const double total_ms = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - t0)
+                                .count();
+
+    assert(total_steps > 0);
+    assert(sum_dx > 0);
+    assert(sum_dy <= 0);
+    assert(std::abs(rem_x) < 20.0); // converged significantly towards target
+
+    // Verify hold + reset do not crash
+    abc.hold(1.20);
+    abc.reset();
+    std::cout << "[PASS] test_abcurves_native_closed_loop (steps=" << total_steps
+              << ", sum_dx=" << sum_dx << ", sum_dy=" << sum_dy
+              << ", avg=" << (total_ms / 20.0) << " ms/frame)\n";
+}
+
+void test_selected_features_1a_2b_2c_2e() {
+    AppConfig cfg;
+
+    // 1A: WindMouse generates bounded humanized steps towards target
+    WindMouseController wm;
+    auto steps = wm.generate_path(45.0f, -18.0f, cfg);
+    assert(!steps.empty());
+    int sum_x = 0, sum_y = 0;
+    for (const auto& s : steps) {
+        sum_x += s.dx;
+        sum_y += s.dy;
+    }
+    assert(sum_x > 25 && sum_y < -8);
+
+    // 2B: AntiSmokeFilter rejects wide dense smoke cloud while accepting upright hollow enemy
+    DetectionResult det;
+    det.full_width = 320;
+    det.full_height = 320;
+    det.width = 320;
+    det.height = 320;
+    det.mask.assign(320u * 320u, 0);
+    // Dense wide smoke rectangle (80x30, fill ~1.0)
+    for (int y = 50; y < 80; ++y)
+        for (int x = 50; x < 130; ++x)
+            det.mask[y * 320 + x] = 255;
+    // Upright hollow player outline (24x60)
+    for (int y = 120; y < 180; ++y) {
+        for (int x = 150; x < 174; ++x) {
+            if (y < 124 || y >= 176 || x < 154 || x >= 170) {
+                det.mask[y * 320 + x] = 255;
+            }
+        }
+    }
+    assert(!AntiSmokeFilter::is_bbox_plausible(Rect{50, 50, 80, 30}, det));
+    assert(AntiSmokeFilter::is_bbox_plausible(Rect{150, 120, 24, 60}, det));
+
+    // 2C: TargetSmoother holds old target against 1-frame far jump, switches after 3 confirms
+    TargetSmoother smoother(0.5f, 3, 18.0f);
+    DetectedTarget tA{Rect{150, 140, 20, 50}, 160.0f, 150.0f, 10.0f};
+    DetectedTarget tB{Rect{210, 140, 20, 50}, 220.0f, 150.0f, 60.0f};
+    auto r0 = smoother.stabilize({tA}, 160.0f, 160.0f);
+    assert(std::abs(r0[0].head_x - 160.0f) < 1e-3f);
+    auto r1 = smoother.stabilize({tB}, 160.0f, 160.0f); // confirm 1 -> stays on tA
+    assert(std::abs(r1[0].head_x - 160.0f) < 1e-3f);
+    auto r2 = smoother.stabilize({tB}, 160.0f, 160.0f); // confirm 2 -> stays on tA
+    assert(std::abs(r2[0].head_x - 160.0f) < 1e-3f);
+    auto r3 = smoother.stabilize({tB}, 160.0f, 160.0f); // confirm 3 -> moves towards tB
+    assert(r3[0].head_x > 180.0f);
+
+    // 2E: CaptureLagEstimator stays bounded in [10ms, 65ms]
+    CaptureLagEstimator lag;
+    double l1 = lag.update(1.2, 0.2, 1.1);
+    assert(l1 >= 0.010 && l1 <= 0.065);
+
+    std::cout << "[PASS] test_selected_features_1a_2b_2c_2e (wm_steps=" << steps.size()
+              << ", lag=" << (l1 * 1000.0) << " ms)\n";
+}
+
+void test_hollow_thin_outline_and_strafe_responsiveness() {
+    constexpr int W = 320, H = 320;
+    auto make_hollow_frame = [&](int ox, int oy, int ow, int oh, int thick) {
+        std::vector<uint8_t> bgr(W * H * 3, 25);
+        for (int y = oy; y < oy + oh; ++y) {
+            for (int x = ox; x < ox + ow; ++x) {
+                bool on_border = (x < ox + thick || x >= ox + ow - thick ||
+                                  y < oy + thick || y >= oy + oh - thick);
+                if (on_border && x >= 0 && x < W && y >= 0 && y < H) {
+                    size_t off = (static_cast<size_t>(y) * W + x) * 3;
+                    bgr[off + 0] = 255;
+                    bgr[off + 1] = 20;
+                    bgr[off + 2] = 200;
+                }
+            }
+        }
+        return bgr;
+    };
+
+    // 1. 1px-thin hollow outline (22x58, raw fill ~0.122 < 0.16) must be detected in BOTH stable & legacy
+    for (const char* mode : {"stable", "legacy"}) {
+        AppConfig cfg;
+        cfg.color = "purple";
+        cfg.detection_morph_mode = mode;
+        cfg.detection_min_fill_ratio = 0.16f;
+        cfg.detection_min_contour_area = 40;
+        cfg.fovsize = 60.0f;
+
+        HsvDetector det;
+        auto frame = make_hollow_frame(150, 130, 22, 58, 1);
+        auto res = det.detect(frame.data(), W, H, cfg, false, 0, 0, true);
+        assert(!res.targets.empty());
+    }
+
+    // 2. 1 px/frame strafe at 144 Hz must track immediately (0-frame freeze in stabilize_axis_edges)
+    AppConfig cfg;
+    cfg.color = "purple";
+    cfg.detection_morph_mode = "legacy";
+    cfg.fovsize = 60.0f;
+    HsvDetector det;
+
+    int prev_x = -1;
+    for (int f = 0; f < 5; ++f) {
+        auto frame = make_hollow_frame(148 + f, 130, 22, 58, 2);
+        auto res = det.detect(frame.data(), W, H, cfg, false, 0, 0, true);
+        assert(!res.targets.empty());
+        int cur_x = res.targets[0].bbox.x;
+        if (prev_x >= 0) {
+            assert(cur_x == prev_x + 1);
+        }
+        prev_x = cur_x;
+    }
+    std::cout << "[PASS] test_hollow_thin_outline_and_strafe_responsiveness\n";
+}
+
+void test_1khz_timer_and_udp_drain_latency() {
+    // 1. Verify 1 kHz hybrid timer resolution (~1.0 ms per step, NOT 15.6 ms)
+    timeBeginPeriod(1);
+    using clock = std::chrono::steady_clock;
+    auto now_s = []() {
+        return std::chrono::duration<double>(clock::now().time_since_epoch()).count();
+    };
+    constexpr int kTicks = 50;
+    const double t0 = now_s();
+    for (int i = 0; i < kTicks; ++i) {
+        const double target_t = now_s() + 0.001;
+        while (now_s() < target_t) {
+            _mm_pause();
+        }
+    }
+    const double elapsed_ms = (now_s() - t0) * 1000.0;
+    timeEndPeriod(1);
+    const double avg_tick_ms = elapsed_ms / kTicks;
+    assert(avg_tick_ms >= 0.90 && avg_tick_ms <= 1.50);
+
+    // 2. End-to-end TurboJPEG encode -> xUDP loopback burst -> non-blocking drain -> decode -> HSV detect
+    HMODULE tj = LoadLibraryA("turbojpeg.dll");
+    if (!tj) tj = LoadLibraryA("..\\..\\..\\turbojpeg.dll");
+    if (tj) {
+        using tjInitCompressFn = void* (*)();
+        using tjCompress2Fn = int (*)(void*, const unsigned char*, int, int, int, int,
+                                      unsigned char**, unsigned long*, int, int, int);
+        using tjFreeFn = void (*)(unsigned char*);
+        using tjDestroyFn = int (*)(void*);
+        auto fnInit = reinterpret_cast<tjInitCompressFn>(GetProcAddress(tj, "tjInitCompress"));
+        auto fnComp = reinterpret_cast<tjCompress2Fn>(GetProcAddress(tj, "tjCompress2"));
+        auto fnFree = reinterpret_cast<tjFreeFn>(GetProcAddress(tj, "tjFree"));
+        auto fnDest = reinterpret_cast<tjDestroyFn>(GetProcAddress(tj, "tjDestroy"));
+        assert(fnInit && fnComp && fnFree && fnDest);
+
+        constexpr int W = 320, H = 320;
+        std::vector<uint8_t> bgr(W * H * 3, 25);
+        // Paint hollow purple enemy at center
+        for (int y = 130; y < 190; ++y) {
+            for (int x = 148; x < 172; ++x) {
+                if (x < 151 || x >= 169 || y < 133 || y >= 187) {
+                    size_t off = (static_cast<size_t>(y) * W + x) * 3;
+                    bgr[off + 0] = 255;
+                    bgr[off + 1] = 20;
+                    bgr[off + 2] = 200;
+                }
+            }
+        }
+
+        void* comp = fnInit();
+        unsigned char* jpeg_buf = nullptr;
+        unsigned long jpeg_size = 0;
+        // TJPF_BGR = 1, TJSAMP_420 = 2
+        int rc = fnComp(comp, bgr.data(), W, W * 3, H, 1, &jpeg_buf, &jpeg_size, 2, 85, 0);
+        assert(rc == 0 && jpeg_buf && jpeg_size > 100);
+
+        XUdpReceiver rx;
+        assert(rx.start("127.0.0.1", 49876));
+
+        SOCKET tx = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        assert(tx != INVALID_SOCKET);
+        sockaddr_in dst{};
+        dst.sin_family = AF_INET;
+        dst.sin_port = htons(49876);
+        inet_pton(AF_INET, "127.0.0.1", &dst.sin_addr);
+
+        // Blast 15 frames rapidly to verify non-blocking drain keeps frame age tiny
+        for (int i = 0; i < 15; ++i) {
+            sendto(tx, reinterpret_cast<const char*>(jpeg_buf), static_cast<int>(jpeg_size), 0,
+                   reinterpret_cast<const sockaddr*>(&dst), sizeof(dst));
+        }
+
+        BgrFrame out;
+        bool got = rx.wait_next_frame(0, 200, out);
+        assert(got && out.width == W && out.height == H);
+        auto st = rx.stats();
+        assert(st.decode_errors == 0);
+        assert(st.frame_age_ms < 25.0);
+
+        // Confirm TJPF_BGR roundtrip matches HsvDetector purple preset
+        AppConfig cfg;
+        cfg.color = "purple";
+        cfg.detection_morph_mode = "legacy";
+        cfg.fovsize = 60.0f;
+        HsvDetector det;
+        auto dres = det.detect(out.bgr.data(), out.width, out.height, cfg, false, 0, 0, true);
+        assert(!dres.targets.empty());
+
+        closesocket(tx);
+        rx.stop();
+        fnFree(jpeg_buf);
+        fnDest(comp);
+        FreeLibrary(tj);
+
+        std::cout << "[PASS] test_1khz_timer_and_udp_drain_latency (1kHz_tick=" << avg_tick_ms
+                  << " ms, pkts=" << st.packets_received << ", decode=" << st.decode_ms
+                  << " ms, age=" << st.frame_age_ms << " ms, drained=" << st.drained_drops
+                  << ", backend=" << st.decoder_backend << ")\n";
+    } else {
+        std::cout << "[PASS] test_1khz_timer_and_udp_drain_latency (1kHz_tick=" << avg_tick_ms
+                  << " ms, turbojpeg skipped)\n";
+    }
+}
+
+void test_toggle_status_readonly_and_json() {
+    ConfigStore store;
+    store.load("cpp/build/Release/_test_tmp_config.json"); // isolate from workspace config.json
+    AppConfig cfg = store.snapshot();
+    cfg.enableaim = true;
+    cfg.aimbot_activation_type = "toggle";
+    cfg.selected_mouse_button = 4; // Mouse 5
+    cfg.mouse_lock_main_x = true;
+    cfg.mouse_lock_main_y = true;
+    cfg.button_mask_enabled = true;
+    store.update(cfg);
+
+    TrackerEngine engine(store);
+    LocalWebServer web(store, engine);
+
+    // 1. Offline HUD HTML check (zero CDN)
+    auto html_resp = web.dispatch_api("GET", "/", "");
+    assert(html_resp.status_code == 200);
+    assert(html_resp.body.find("Obsidian Tactical HUD") != std::string::npos);
+    assert(html_resp.body.find("https://") == std::string::npos);
+    assert(html_resp.body.find("http://") == std::string::npos);
+
+    // 2. Initial state is OFF; reading getters and GET /api/state repeatedly must NEVER flip state
+    for (int i = 0; i < 20; ++i) {
+        assert(!engine.is_aim_toggle_active());
+        assert(!engine.is_aim_armed());
+        auto st = web.dispatch_api("GET", "/api/state", "");
+        assert(st.status_code == 200);
+        auto j = nlohmann::json::parse(st.body);
+        assert(j.contains("config") && j["config"].is_object());
+        assert(j.contains("profiles") && j["profiles"].is_array());
+        assert(j.contains("active_profile"));
+        assert(j.at("aimbot_activation_type").get<std::string>() == "toggle");
+        assert(j.at("selected_mouse_button").get<int>() == 4);
+        assert(j.at("aim_toggle_active").get<bool>() == false);
+        assert(j.at("aim_armed").get<bool>() == false);
+        assert(j.contains("fps") && j.contains("decode_ms") && j.contains("detect_ms"));
+        assert(j.contains("aim_ms") && j.contains("age_ms") && j.contains("udp_drop"));
+        assert(j.contains("eff_lag_ms") && j.contains("tick_1khz_ms"));
+        assert(j.contains("udp_connected") && j.contains("serial_connected"));
+    }
+
+    // 3. POST /api/toggle -> ON; repeated reads must remain ON without mutating
+    auto t1 = web.dispatch_api("POST", "/api/toggle", "");
+    assert(t1.status_code == 200);
+    auto j1 = nlohmann::json::parse(t1.body);
+    assert(j1.at("aim_toggle_active").get<bool>() == true);
+    for (int i = 0; i < 20; ++i) {
+        assert(engine.is_aim_toggle_active());
+        assert(engine.is_aim_armed());
+        auto j = nlohmann::json::parse(web.build_state_json());
+        assert(j.at("aim_toggle_active").get<bool>() == true);
+        assert(j.at("aim_armed").get<bool>() == true);
+    }
+
+    // 4. POST /api/toggle -> OFF again
+    auto t2 = web.dispatch_api("POST", "/api/toggle", "");
+    assert(t2.status_code == 200);
+    assert(!engine.is_aim_toggle_active());
+    assert(!engine.is_aim_armed());
+
+    // 5. Path traversal protection on POST /api/profile/load and /api/profile/save
+    for (const char* bad : {"../config", "..\\config", "a/b", ".hidden", "bad:name", ""}) {
+        nlohmann::json req = {{"name", bad}};
+        auto r_load = web.dispatch_api("POST", "/api/profile/load", req.dump());
+        assert(r_load.status_code == 400);
+        auto r_save = web.dispatch_api("POST", "/api/profile/save", req.dump());
+        assert(r_save.status_code == 400);
+    }
+
+    // 6. POST /api/config strict clamping + atomic save
+    auto r_cfg = web.dispatch_api("POST", "/api/config",
+                                  R"({"fovsize":9999,"custom_hsv_min_h":500,"abcurves_commitment_ms":99,"firing_deadzone_boost":4.5})");
+    assert(r_cfg.status_code == 200);
+    AppConfig clamped = store.snapshot();
+    assert(clamped.fovsize <= 320.0f);
+    assert(clamped.custom_hsv_min_h <= 179);
+    assert(clamped.abcurves_commitment_ms == 16);
+    assert(std::abs(clamped.firing_deadzone_boost - 4.5f) < 1e-4f);
+
+    // 7. POST /api/unlock clears MAKCU locks & axis locks
+    auto r_unlock = web.dispatch_api("POST", "/api/unlock", "");
+    assert(r_unlock.status_code == 200);
+    AppConfig after_unlock = store.snapshot();
+    assert(!after_unlock.mouse_lock_main_x && !after_unlock.mouse_lock_main_y);
+    assert(!after_unlock.button_mask_enabled);
+    DeleteFileA("cpp\\build\\Release\\_test_tmp_config.json");
+
+    std::cout << "[PASS] test_toggle_status_readonly_and_json\n";
+}
+
+int main() {
+    test_bgr_to_hsv();
+    test_xudp_fragment_reassembly();
+    test_hsv_detect_and_split_wide();
+    test_anti_vfx_and_crown_head_refinement();
+    test_aim_and_trigger_controllers();
+    test_abcurves_native_closed_loop();
+    test_selected_features_1a_2b_2c_2e();
+    test_hollow_thin_outline_and_strafe_responsiveness();
+    test_1khz_timer_and_udp_drain_latency();
+    test_toggle_status_readonly_and_json();
+    benchmark_hsv_320x320();
+    std::cout << "ALL C++ TESTS PASSED.\n";
+    return 0;
+}

@@ -1,0 +1,131 @@
+#pragma once
+
+#include "abcurves_engine.hpp"
+#include "aim_controller.hpp"
+#include "config.hpp"
+#include "hsv_detector.hpp"
+#include "serial_mouse.hpp"
+#include "tracking_assist.hpp"
+#include "xudp_receiver.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace mousebot {
+
+struct EngineTelemetry {
+    bool udp_connected = false;
+    bool mouse_connected = false;
+    bool abcurves_ready = false;
+    bool aim_toggled_on = false;
+    bool aim_armed = false;
+    double rx_fps = 0.0;
+    double track_fps = 0.0;
+    double decode_ms = 0.0;
+    double detect_ms = 0.0;
+    double aim_ms = 0.0;
+    double frame_age_ms = 0.0;
+    double effective_lag_ms = 28.0;
+    double tick_1khz_ms = 1.0;
+    uint64_t drained_drops = 0;
+    uint64_t reassembly_drops = 0;
+    int target_count = 0;
+    int frame_width = 0;
+    int frame_height = 0;
+    std::string decoder_backend;
+    std::string abcurves_status;
+    std::string udp_endpoint;
+    std::string mouse_port;
+    int mouse_baud = 0;
+    std::string mouse_error;
+};
+
+struct PreviewFrameRgba {
+    int width = 0;
+    int height = 0;
+    uint64_t seq = 0;
+    std::vector<uint8_t> rgba;
+};
+
+class TrackerEngine {
+public:
+    explicit TrackerEngine(ConfigStore& config_store);
+    ~TrackerEngine();
+
+    bool start();
+    void stop();
+
+    bool reconnect_udp();
+    bool reconnect_mouse();
+    bool switch_mouse_4m();
+
+    EngineTelemetry telemetry() const;
+    bool copy_preview_if_newer(uint64_t last_seq, PreviewFrameRgba& out) const;
+    bool is_mouse_button_pressed(int idx) const { return mouse_.is_button_pressed(idx); }
+
+    // Strictly read-only atomic getters (never mutate toggle state)
+    bool is_aim_toggle_active() const { return aim_toggle_state_.load(std::memory_order_relaxed); }
+    bool is_aim_armed() const { return aim_armed_.load(std::memory_order_relaxed); }
+
+    // Explicit mutators for UI/API click-to-toggle, emergency unlock, and tests
+    bool toggle_aim_state();
+    void set_aim_toggle_state(bool active);
+    void emergency_unlock_locks();
+
+private:
+    bool update_aim_activation(const AppConfig& cfg);
+    void tracking_loop();
+    void move_queue_loop();
+    void handle_button_mask(const AppConfig& cfg);
+    void enqueue_move_steps(const std::vector<CoalescedStep>& steps);
+    void flush_move_queue(int& flushed_dx, int& flushed_dy);
+    void update_preview(const BgrFrame& frame, const DetectionResult& det, const AppConfig& cfg);
+
+    ConfigStore& config_store_;
+    XUdpReceiver udp_;
+    HsvDetector detector_;
+    SerialMouse mouse_;
+    AimController aim_;
+    AbCurvesController abcurves_;
+    WindMouseController windmouse_;
+    TargetSmoother target_smoother_;
+    CaptureLagEstimator lag_estimator_;
+    TriggerbotController trigger_;
+    bool had_active_masks_ = false;
+
+    std::atomic<bool> running_{false};
+    std::thread track_thread_;
+    std::thread move_thread_;
+
+    // 1 kHz humanized step queue for ABCurves
+    std::mutex move_q_mutex_;
+    std::condition_variable move_q_cv_;
+    std::deque<CoalescedStep> move_q_;
+
+    std::atomic<bool> aim_toggle_state_{false};
+    std::atomic<bool> aim_armed_{false};
+    std::atomic<double> tick_1khz_ms_{1.0};
+    uint64_t last_aim_btn_seq_ = 0;
+    bool prev_host_aim_btn_ = false;
+
+    // Target lock continuity & anti-flicker grace counter
+    bool has_locked_target_ = false;
+    float locked_x_ = 0.0f;
+    float locked_y_ = 0.0f;
+    int missing_target_frames_ = 0;
+    double trigger_release_at_s_ = 0.0;
+
+    mutable std::mutex telem_mutex_;
+    EngineTelemetry telem_;
+
+    mutable std::mutex preview_mutex_;
+    PreviewFrameRgba preview_;
+};
+
+} // namespace mousebot
