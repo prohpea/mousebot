@@ -1,0 +1,51 @@
+{
+  "_profile_note": "Safe Sentinel - Chậm, chính xác cho Killjoy/Cypher/Sage. FOV hẹp, speed thấp, deadzone lớn, 32ms commitment cho smooth tối đa",
+  "enableaim": true,
+  "mode": "ABCurves",
+  "aim_type": "head",
+  "aimbot_activation_type": "toggle",
+  "selected_mouse_button": 4,
+
+  "fovsize": 13.0,
+  "deadzone_fov_enabled": true,
+  "deadzone_fovsize": 3.5,
+  "firing_deadzone_boost": 3.0,
+
+  "in_game_sens": 0.23,
+  "mouse_dpi": 1100.0,
+  "abcurves_commitment_ms": 32,
+  "abcurves_x_speed": 0.78,
+  "abcurves_y_speed": 0.52,
+  "abcurves_max_step": 12.0,
+  "abcurves_seed": 5577,
+
+  "dynamic_capture_lag_enabled": true,
+  "velocity_lead_enabled": true,
+  "velocity_lead_gain": 0.10,
+  "velocity_lead_max_px": 1.8,
+
+  "distance_adaptive_speed": false,
+  "head_estimate_ratio": 0.13,
+  "head_refine_min_pixels": 24,
+  "aim_offset_x": 0.0,
+  "aim_offset_y": 2.0,
+  "aim_offset_distance_scaling": true,
+  "aim_offset_ref_height": 64.0,
+
+  "enable_target_temporal_smoothing": true,
+  "target_ema_alpha": 0.25,
+  "target_switch_frames": 4,
+  "target_switch_radius": 14.0,
+
+  "anti_smoke_enabled": true,
+  "detection_anti_vfx_enabled": true,
+  "detection_hollow_filter_enabled": true,
+  "detection_upright_filter_enabled": true,
+  "detection_morph_mode": "legacy",
+  "detection_merge_distance": 28,
+
+  "trigger_enabled": false,
+  "button_mask_enabled": false,
+  "mouse_lock_main_x": false,
+  "mouse_lock_main_y": false
+}
