@@ -19,6 +19,31 @@
 
 namespace mousebot {
 
+class RollingAverage {
+public:
+    void push(double v) {
+        buf_[pos_] = v;
+        pos_ = (pos_ + 1) % kN;
+        if (count_ < kN) ++count_;
+    }
+    double avg() const {
+        if (count_ == 0) return 0.0;
+        double sum = 0.0;
+        for (int i = 0; i < count_; ++i) sum += buf_[i];
+        return sum / count_;
+    }
+    double max_val() const {
+        double m = 0.0;
+        for (int i = 0; i < count_; ++i) m = (buf_[i] > m) ? buf_[i] : m;
+        return m;
+    }
+private:
+    static constexpr int kN = 100;
+    double buf_[kN] = {};
+    int pos_ = 0;
+    int count_ = 0;
+};
+
 struct EngineTelemetry {
     bool udp_connected = false;
     bool mouse_connected = false;
@@ -44,6 +69,14 @@ struct EngineTelemetry {
     std::string mouse_port;
     int mouse_baud = 0;
     std::string mouse_error;
+
+    // Rolling averages (last 100 frames)
+    bool profiling_enabled = true;
+    double avg_decode_ms = 0.0;
+    double avg_detect_ms = 0.0;
+    double avg_aim_ms = 0.0;
+    double avg_total_ms = 0.0;
+    double max_total_ms = 0.0;
 };
 
 struct PreviewFrameRgba {
@@ -51,6 +84,16 @@ struct PreviewFrameRgba {
     int height = 0;
     uint64_t seq = 0;
     std::vector<uint8_t> rgba;
+};
+
+// Pipeline handoff: detect thread → aim thread (single-slot, latest-only)
+struct DetectionSlot {
+    BgrFrame frame;
+    DetectionResult detection;
+    AppConfig config;
+    double effective_lag_s = 0.0;
+    double decode_ms = 0.0;
+    bool has_data = false;
 };
 
 class TrackerEngine {
@@ -81,6 +124,7 @@ public:
 
 private:
     bool update_aim_activation(const AppConfig& cfg);
+    void detect_loop();
     void tracking_loop();
     void move_queue_loop();
     void handle_button_mask(const AppConfig& cfg);
@@ -102,8 +146,14 @@ private:
     std::atomic<bool> show_preview_{false};
 
     std::atomic<bool> running_{false};
+    std::thread detect_thread_;
     std::thread track_thread_;
     std::thread move_thread_;
+
+    // Detection pipeline slot (producer: detect_loop, consumer: tracking_loop)
+    std::mutex det_slot_mutex_;
+    std::condition_variable det_slot_cv_;
+    DetectionSlot det_slot_;
 
     // 1 kHz humanized step queue for ABCurves
     std::mutex move_q_mutex_;
@@ -116,15 +166,21 @@ private:
     uint64_t last_aim_btn_seq_ = 0;
     bool prev_host_aim_btn_ = false;
 
-    // Target lock continuity & anti-flicker grace counter
-    bool has_locked_target_ = false;
-    float locked_x_ = 0.0f;
-    float locked_y_ = 0.0f;
+    // Target lock continuity (atomics: written by tracking_loop, read by detect_loop)
+    std::atomic<bool> has_locked_target_{false};
+    std::atomic<float> locked_x_{0.0f};
+    std::atomic<float> locked_y_{0.0f};
     int missing_target_frames_ = 0;
     double trigger_release_at_s_ = 0.0;
 
     mutable std::mutex telem_mutex_;
     EngineTelemetry telem_;
+
+    // Per-frame rolling profiler (fed every frame, read at telemetry intervals)
+    RollingAverage prof_decode_;
+    RollingAverage prof_detect_;
+    RollingAverage prof_aim_;
+    RollingAverage prof_total_;
 
     mutable std::mutex preview_mutex_;
     PreviewFrameRgba preview_;

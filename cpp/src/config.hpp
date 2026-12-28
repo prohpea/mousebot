@@ -154,6 +154,9 @@ struct AppConfig {
 
     // UI / Preview
     bool show_preview = false;
+
+    // Profiling
+    bool profiling_enabled = true;
 };
 
 // Compute C1 smoothstep Zone X horizontal gain multiplier from |err_x| in pixels.

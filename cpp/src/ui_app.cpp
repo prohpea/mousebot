@@ -786,21 +786,59 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
 
             // --- Card 2: Pipeline ---
             {
-                float ch = 108;
+                float ch = t.profiling_enabled ? 136 : 108;
                 draw_section(rx, ry, rw, ch, "PIPELINE");
 
-                auto pipe_row = [&](float y, const char* label, double val_ms) {
-                    char v[16];
-                    std::snprintf(v, sizeof(v), "%.2fms", val_ms);
-                    dl->AddText(ImVec2(rx + 8, y), col_dim, label);
-                    dl->AddText(ImVec2(rx + 80, y), col_text, v);
-                };
-                pipe_row(ry + 20, "Decode:", t.decode_ms);
-                pipe_row(ry + 34, "Detect:", t.detect_ms);
-                pipe_row(ry + 48, "Aim:", t.aim_ms);
-                pipe_row(ry + 62, "FrmAge:", t.frame_age_ms);
-                pipe_row(ry + 76, "EffLag:", t.effective_lag_ms);
-                pipe_row(ry + 90, "1kHz:", t.tick_1khz_ms);
+                // "F" toggle badge
+                {
+                    const char* plbl = t.profiling_enabled ? "AVG" : "NOW";
+                    ImVec2 pts = ImGui::CalcTextSize(plbl);
+                    ImU32 pbg = t.profiling_enabled ? IM_COL32(16, 185, 129, 30) : IM_COL32(228, 228, 231, 15);
+                    ImU32 pfg = t.profiling_enabled ? col_emerald_dim : col_dim;
+                    dl->AddRectFilled(ImVec2(rx + rw - pts.x - 18, ry + 4), ImVec2(rx + rw - 4, ry + 18), pbg, 8.0f);
+                    dl->AddText(ImVec2(rx + rw - pts.x - 11, ry + 5), pfg, plbl);
+                }
+
+                if (t.profiling_enabled) {
+                    auto pipe_row = [&](float y, const char* label, double now_ms, double avg_ms) {
+                        char v[32];
+                        std::snprintf(v, sizeof(v), "%.2f  avg %.2f", now_ms, avg_ms);
+                        dl->AddText(ImVec2(rx + 8, y), col_dim, label);
+                        dl->AddText(ImVec2(rx + 60, y), col_text, v);
+                    };
+                    pipe_row(ry + 20, "Dec:", t.decode_ms, t.avg_decode_ms);
+                    pipe_row(ry + 34, "Det:", t.detect_ms, t.avg_detect_ms);
+                    pipe_row(ry + 48, "Aim:", t.aim_ms, t.avg_aim_ms);
+
+                    char total_buf[48];
+                    std::snprintf(total_buf, sizeof(total_buf), "avg %.2f  max %.1f",
+                                  t.avg_total_ms, t.max_total_ms);
+                    dl->AddText(ImVec2(rx + 8, ry + 64), col_emerald_dim, "Total:");
+                    dl->AddText(ImVec2(rx + 60, ry + 64), col_emerald, total_buf);
+
+                    auto pipe_row2 = [&](float y, const char* label, double val_ms) {
+                        char v[16];
+                        std::snprintf(v, sizeof(v), "%.2fms", val_ms);
+                        dl->AddText(ImVec2(rx + 8, y), col_dim, label);
+                        dl->AddText(ImVec2(rx + 60, y), col_text, v);
+                    };
+                    pipe_row2(ry + 82, "FrmAge:", t.frame_age_ms);
+                    pipe_row2(ry + 96, "EffLag:", t.effective_lag_ms);
+                    pipe_row2(ry + 110, "1kHz:", t.tick_1khz_ms);
+                } else {
+                    auto pipe_row = [&](float y, const char* label, double val_ms) {
+                        char v[16];
+                        std::snprintf(v, sizeof(v), "%.2fms", val_ms);
+                        dl->AddText(ImVec2(rx + 8, y), col_dim, label);
+                        dl->AddText(ImVec2(rx + 80, y), col_text, v);
+                    };
+                    pipe_row(ry + 20, "Decode:", t.decode_ms);
+                    pipe_row(ry + 34, "Detect:", t.detect_ms);
+                    pipe_row(ry + 48, "Aim:", t.aim_ms);
+                    pipe_row(ry + 62, "FrmAge:", t.frame_age_ms);
+                    pipe_row(ry + 76, "EffLag:", t.effective_lag_ms);
+                    pipe_row(ry + 90, "1kHz:", t.tick_1khz_ms);
+                }
 
                 ry += ch + 4;
             }
@@ -905,6 +943,9 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             done = true;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F)) {
+            config_store.mutate([](AppConfig& c) { c.profiling_enabled = !c.profiling_enabled; });
         }
 
         // Up/Down arrow for mode cycling

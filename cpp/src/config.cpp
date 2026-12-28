@@ -179,6 +179,7 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "serial_port_mode", c.serial_port_mode);
     read_opt(j, "auto_connect_mouse_api", c.auto_connect_mouse_api);
     read_opt(j, "show_preview", c.show_preview);
+    read_opt(j, "profiling_enabled", c.profiling_enabled);
 
     ConfigStore::clamp_config(c);
 }
@@ -417,6 +418,7 @@ bool ConfigStore::save(const std::string& path) const {
     j["serial_port_mode"] = c.serial_port_mode;
     j["auto_connect_mouse_api"] = c.auto_connect_mouse_api;
     j["show_preview"] = c.show_preview;
+    j["profiling_enabled"] = c.profiling_enabled;
 
     {
         std::error_code bak_ec;

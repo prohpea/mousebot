@@ -83,6 +83,7 @@ bool TrackerEngine::start() {
 
     running_.store(true);
     move_thread_ = std::thread(&TrackerEngine::move_queue_loop, this);
+    detect_thread_ = std::thread(&TrackerEngine::detect_loop, this);
     track_thread_ = std::thread(&TrackerEngine::tracking_loop, this);
     return true;
 }
@@ -91,6 +92,10 @@ void TrackerEngine::stop() {
     running_.store(false);
     udp_.stop();
     move_q_cv_.notify_all();
+    det_slot_cv_.notify_all();
+    if (detect_thread_.joinable()) {
+        detect_thread_.join();
+    }
     if (track_thread_.joinable()) {
         track_thread_.join();
     }
@@ -319,43 +324,123 @@ void TrackerEngine::update_preview(const BgrFrame& frame, const DetectionResult&
     preview_.rgba.swap(rgba);
 }
 
+void TrackerEngine::detect_loop() {
+    timeBeginPeriod(1);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+
+    BgrFrame frame;
+    uint64_t last_seq = 0;
+
+    while (running_.load(std::memory_order_relaxed)) {
+        AppConfig cfg = config_store_.snapshot();
+        int wait_ms = std::clamp(static_cast<int>(1000.0 / std::max(15, cfg.target_fps)), 2, 16);
+
+        bool got_frame = udp_.wait_next_frame(last_seq, wait_ms, frame);
+        if (!got_frame) continue;
+
+        last_seq = frame.seq;
+
+        // Read lock target state (written by tracking_loop via atomics)
+        bool locked = has_locked_target_.load(std::memory_order_acquire);
+        float lx = locked_x_.load(std::memory_order_relaxed);
+        float ly = locked_y_.load(std::memory_order_relaxed);
+
+        DetectionResult det = detector_.detect(
+            frame.bgr.data(), frame.width, frame.height, cfg,
+            locked, lx, ly, true);
+
+        if (cfg.anti_smoke_enabled && !det.targets.empty()) {
+            det.targets = AntiSmokeFilter::filter(det.targets, det, true);
+        }
+
+        if (cfg.enable_target_temporal_smoothing) {
+            if (!det.targets.empty()) {
+                det.targets = target_smoother_.stabilize(
+                    det.targets, frame.width * 0.5f, frame.height * 0.5f,
+                    cfg.target_ema_alpha, cfg.target_switch_frames, cfg.target_switch_radius);
+            } else {
+                target_smoother_.reset();
+            }
+        }
+
+        auto udp_st = udp_.stats();
+        double eff_lag_s = lag_estimator_.update(udp_st.decode_ms, 0.15, det.detect_ms);
+
+        // Post to detection slot for tracking_loop (single-slot, latest-only)
+        {
+            std::lock_guard<std::mutex> lk(det_slot_mutex_);
+            det_slot_.frame = std::move(frame);
+            det_slot_.detection = std::move(det);
+            det_slot_.config = std::move(cfg);
+            det_slot_.effective_lag_s = eff_lag_s;
+            det_slot_.decode_ms = udp_st.decode_ms;
+            det_slot_.has_data = true;
+        }
+        det_slot_cv_.notify_one();
+    }
+
+    timeEndPeriod(1);
+}
+
 void TrackerEngine::tracking_loop() {
     timeBeginPeriod(1);
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 
-    BgrFrame frame;
-    uint64_t last_seq = 0;
     double prev_t = now_sec();
     double fps_t0 = prev_t;
     int track_frames = 0;
     double last_preview_t = 0.0;
 
     while (running_.load(std::memory_order_relaxed)) {
-        AppConfig cfg = config_store_.snapshot();
-        mouse_.set_use_sendinput_fallback(cfg.mouse_api == "SendInput");
-        handle_button_mask(cfg);
-        int wait_ms = std::clamp(static_cast<int>(1000.0 / std::max(15, cfg.target_fps)), 2, 16);
-        if (trigger_release_at_s_ > 0.0) {
-            double rem_ms = (trigger_release_at_s_ - now_sec()) * 1000.0;
-            wait_ms = std::clamp(static_cast<int>(std::ceil(rem_ms)), 1, wait_ms);
+        // Consume detection result from detect_loop (or timeout for aim polling)
+        BgrFrame frame;
+        DetectionResult det;
+        AppConfig cfg;
+        double eff_lag_s = 0.0;
+        double slot_decode_ms = 0.0;
+        bool got_detection = false;
+        {
+            std::unique_lock<std::mutex> lk(det_slot_mutex_);
+            int wait_ms = 8;
+            if (trigger_release_at_s_ > 0.0) {
+                double rem_ms = (trigger_release_at_s_ - now_sec()) * 1000.0;
+                wait_ms = std::clamp(static_cast<int>(std::ceil(rem_ms)), 1, wait_ms);
+            }
+            det_slot_cv_.wait_for(lk, std::chrono::milliseconds(wait_ms), [&] {
+                return det_slot_.has_data || !running_.load(std::memory_order_relaxed);
+            });
+            if (!running_.load(std::memory_order_relaxed)) break;
+            if (det_slot_.has_data) {
+                frame = std::move(det_slot_.frame);
+                det = std::move(det_slot_.detection);
+                cfg = std::move(det_slot_.config);
+                eff_lag_s = det_slot_.effective_lag_s;
+                slot_decode_ms = det_slot_.decode_ms;
+                det_slot_.has_data = false;
+                got_detection = true;
+            }
         }
 
-        bool got_frame = udp_.wait_next_frame(last_seq, wait_ms, frame);
+        if (!got_detection) {
+            cfg = config_store_.snapshot();
+        }
+        mouse_.set_use_sendinput_fallback(cfg.mouse_api == "SendInput");
+        handle_button_mask(cfg);
+
         double t_now = now_sec();
         double dt = t_now - prev_t;
         prev_t = t_now;
 
-        // Non-blocking Triggerbot release (never stalls TrackingThread with Sleep)
+        // Non-blocking Triggerbot release
         if (trigger_release_at_s_ > 0.0 && t_now >= trigger_release_at_s_) {
             mouse_.left(false);
             trigger_release_at_s_ = 0.0;
         }
 
-        // Update toggle/hold activation state on EVERY tick — even when idle or no targets in FOV
+        // Update toggle/hold activation state on EVERY tick
         const bool aim_active = update_aim_activation(cfg);
 
-        if (!got_frame) {
-            // Still refresh connection & live aim state telemetry while idle
+        if (!got_detection) {
             auto us = udp_.stats();
             std::lock_guard<std::mutex> lk(telem_mutex_);
             telem_.udp_connected = us.connected;
@@ -377,34 +462,7 @@ void TrackerEngine::tracking_loop() {
             continue;
         }
 
-        last_seq = frame.seq;
-
-        // 1. Run C++ HSV detection with Dynamic FOV ROI + target lock continuity
-        DetectionResult det = detector_.detect(
-            frame.bgr.data(), frame.width, frame.height, cfg,
-            has_locked_target_, locked_x_, locked_y_, true);
-
-        // 2B: Anti-Smoke Filter (lightweight bbox/mask plausibility)
-        if (cfg.anti_smoke_enabled && !det.targets.empty()) {
-            det.targets = AntiSmokeFilter::filter(det.targets, det, true);
-        }
-
-        // 2C: Target Temporal Smoother (hysteresis + EMA)
-        if (cfg.enable_target_temporal_smoothing) {
-            if (!det.targets.empty()) {
-                det.targets = target_smoother_.stabilize(
-                    det.targets, frame.width * 0.5f, frame.height * 0.5f,
-                    cfg.target_ema_alpha, cfg.target_switch_frames, cfg.target_switch_radius);
-            } else {
-                target_smoother_.reset();
-            }
-        }
-
-        // 2E: Update Dynamic Capture Lag Estimator
-        auto udp_st_now = udp_.stats();
-        const double eff_lag_s = lag_estimator_.update(udp_st_now.decode_ms, 0.15, det.detect_ms);
-
-        // 2. Hardware mouse VK table for triggerbot (aim_active already updated above)
+        // 2. Hardware mouse VK table for triggerbot
         static constexpr int kMouseVk[5] = {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2};
 
         // 3. Aim movement (ABCurves 1 kHz native pipeline OR PID/Normal)
@@ -429,9 +487,9 @@ void TrackerEngine::tracking_loop() {
 
             if (best != nullptr) {
                 missing_target_frames_ = 0;
-                has_locked_target_ = true;
-                locked_x_ = best->head_x;
-                locked_y_ = best->head_y;
+                locked_x_.store(best->head_x, std::memory_order_relaxed);
+                locked_y_.store(best->head_y, std::memory_order_relaxed);
+                has_locked_target_.store(true, std::memory_order_release);
 
                 float err_x = cfg.mouse_lock_main_x ? 0.0f : (best->head_x - frame.width * 0.5f);
                 float err_y = cfg.mouse_lock_main_y ? 0.0f : (best->head_y - frame.height * 0.5f);
@@ -499,7 +557,7 @@ void TrackerEngine::tracking_loop() {
                 // Grace window (4 frames ~28ms) prevents 1-frame flicker/muzzle-flash from wiping the 1 kHz curve
                 ++missing_target_frames_;
                 if (missing_target_frames_ >= 4) {
-                    has_locked_target_ = false;
+                    has_locked_target_.store(false, std::memory_order_relaxed);
                     aim_.reset();
                     int fdx = 0, fdy = 0;
                     flush_move_queue(fdx, fdy);
@@ -507,7 +565,7 @@ void TrackerEngine::tracking_loop() {
                 }
             }
         } else {
-            has_locked_target_ = false;
+            has_locked_target_.store(false, std::memory_order_relaxed);
             missing_target_frames_ = 0;
             aim_.reset();
             int fdx = 0, fdy = 0;
@@ -515,6 +573,14 @@ void TrackerEngine::tracking_loop() {
             abcurves_.reset();
         }
         const double aim_ms_now = (now_sec() - aim_t0) * 1000.0;
+
+        // 3B. Feed per-frame profiling rolling averages
+        if (cfg.profiling_enabled) {
+            prof_decode_.push(slot_decode_ms);
+            prof_detect_.push(det.detect_ms);
+            prof_aim_.push(aim_ms_now);
+            prof_total_.push(slot_decode_ms + det.detect_ms + aim_ms_now);
+        }
 
         // 4. Triggerbot (non-blocking hold/release so TrackingThread stays @ 144 Hz)
         if (cfg.trigger_enabled && trigger_release_at_s_ <= 0.0) {
@@ -570,6 +636,13 @@ void TrackerEngine::tracking_loop() {
             telem_.mouse_port = mouse_.connected_port();
             telem_.mouse_baud = mouse_.connected_baud();
             telem_.mouse_error = mouse_.last_error();
+
+            telem_.profiling_enabled = cfg.profiling_enabled;
+            telem_.avg_decode_ms = prof_decode_.avg();
+            telem_.avg_detect_ms = prof_detect_.avg();
+            telem_.avg_aim_ms = prof_aim_.avg();
+            telem_.avg_total_ms = prof_total_.avg();
+            telem_.max_total_ms = prof_total_.max_val();
         }
     }
 
