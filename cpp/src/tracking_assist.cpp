@@ -319,8 +319,11 @@ std::vector<DetectedTarget> TargetSmoother::stabilize(const std::vector<Detected
         stable_count_ = 0;
     }
 
-    const float sx = last_x_ + ema_alpha_ * (desired_x - last_x_);
-    const float sy = last_y_ + ema_alpha_ * (desired_y - last_y_);
+    // Adaptive alpha: responsive when target is far, smooth when close
+    float err = std::hypot(desired_x - last_x_, desired_y - last_y_);
+    float a = ema_alpha_ + (1.0f - ema_alpha_) * std::min(1.0f, err / std::max(1.0f, switch_radius_px_));
+    const float sx = last_x_ + a * (desired_x - last_x_);
+    const float sy = last_y_ + a * (desired_y - last_y_);
     last_x_ = sx;
     last_y_ = sy;
     last_bbox_ = desired_bbox;

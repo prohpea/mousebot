@@ -40,6 +40,33 @@ void draw_rect_rgba(uint8_t* rgba, int w, int h, const Rect& r,
     }
 }
 
+void draw_circle_rgba(uint8_t* rgba, int w, int h, int cx, int cy, int radius,
+                      uint8_t cr, uint8_t cg, uint8_t cb) {
+    auto set_px = [&](int x, int y) {
+        if (x >= 0 && x < w && y >= 0 && y < h) {
+            size_t off = (static_cast<size_t>(y) * w + x) * 4;
+            rgba[off + 0] = cr;
+            rgba[off + 1] = cg;
+            rgba[off + 2] = cb;
+            rgba[off + 3] = 255;
+        }
+    };
+    int x = 0, y = radius, d = 1 - radius;
+    while (x <= y) {
+        set_px(cx + x, cy + y); set_px(cx - x, cy + y);
+        set_px(cx + x, cy - y); set_px(cx - x, cy - y);
+        set_px(cx + y, cy + x); set_px(cx - y, cy + x);
+        set_px(cx + y, cy - x); set_px(cx - y, cy - x);
+        if (d < 0) {
+            d += 2 * x + 3;
+        } else {
+            d += 2 * (x - y) + 5;
+            --y;
+        }
+        ++x;
+    }
+}
+
 void draw_cross_rgba(uint8_t* rgba, int w, int h, int cx, int cy, int rad,
                      uint8_t cr, uint8_t cg, uint8_t cb) {
     for (int d = -rad; d <= rad; ++d) {
@@ -304,6 +331,12 @@ void TrackerEngine::update_preview(const BgrFrame& frame, const DetectionResult&
 
     // Draw crosshair center
     draw_cross_rgba(rgba.data(), w, h, w / 2, h / 2, 4, 255, 255, 255);
+
+    // Draw FOV circle
+    int fov_r = static_cast<int>(std::lround(cfg.fovsize));
+    if (fov_r > 2) {
+        draw_circle_rgba(rgba.data(), w, h, w / 2, h / 2, fov_r, 0, 255, 255);
+    }
 
     // Draw targets & estimated heads
     for (size_t i = 0; i < det.targets.size(); ++i) {
