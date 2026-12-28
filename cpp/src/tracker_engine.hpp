@@ -60,6 +60,8 @@ struct EngineTelemetry {
     double tick_1khz_ms = 1.0;
     uint64_t drained_drops = 0;
     uint64_t reassembly_drops = 0;
+    double udp_loss_rate = 0.0;
+    std::string udp_connection_state;
     int target_count = 0;
     int frame_width = 0;
     int frame_height = 0;

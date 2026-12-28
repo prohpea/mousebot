@@ -44,6 +44,7 @@ add_library(mousebot_core STATIC
     src/config.cpp
     src/xudp_receiver.cpp
     src/hsv_detector.cpp
+    src/gpu_hsv_detector.cpp
     src/serial_mouse.cpp
     src/aim_controller.cpp
     src/abcurves_engine.cpp
@@ -58,6 +59,8 @@ target_link_libraries(mousebot_core PUBLIC
     winmm
     setupapi
     shell32
+    d3d11
+    d3dcompiler
 )
 
 if(MSVC)

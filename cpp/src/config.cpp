@@ -86,6 +86,7 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "detection_anti_vfx_enabled", c.detection_anti_vfx_enabled);
     read_opt(j, "detection_disable_empty_fallback", c.detection_disable_empty_fallback);
     read_opt(j, "anti_smoke_enabled", c.anti_smoke_enabled);
+    read_opt(j, "use_gpu_detect", c.use_gpu_detect);
     read_opt(j, "dynamic_capture_lag_enabled", c.dynamic_capture_lag_enabled);
     read_opt(j, "head_estimate_ratio", c.head_estimate_ratio);
     read_opt(j, "head_refine_min_pixels", c.head_refine_min_pixels);
@@ -328,6 +329,7 @@ bool ConfigStore::save(const std::string& path) const {
     j["detection_anti_vfx_enabled"] = c.detection_anti_vfx_enabled;
     j["detection_disable_empty_fallback"] = c.detection_disable_empty_fallback;
     j["anti_smoke_enabled"] = c.anti_smoke_enabled;
+    j["use_gpu_detect"] = c.use_gpu_detect;
     j["dynamic_capture_lag_enabled"] = c.dynamic_capture_lag_enabled;
     j["enable_target_temporal_smoothing"] = c.enable_target_temporal_smoothing;
     j["target_ema_alpha"] = c.target_ema_alpha;

@@ -19,6 +19,21 @@ struct BgrFrame {
     std::vector<uint8_t> bgr; // width * height * 3, contiguous BGR
 };
 
+// XUDP Protocol v1: 4-byte magic + 8-byte header prepended to JPEG payload.
+// Backward compatible: legacy packets (raw JPEG or fragments) are auto-detected.
+static constexpr uint32_t kXudpMagic = 0x58554450; // "XUDP" little-endian
+static constexpr size_t kXudpHeaderSize = 12;       // magic(4) + seq(4) + frame_size(2) + flags(1) + quality(1)
+static constexpr uint8_t kXudpFlagKeyframe = 0x01;
+static constexpr uint8_t kXudpFlagQualityReq = 0x02;
+static constexpr uint8_t kXudpCmdQualitySuggest = 0x01; // reply command byte
+
+struct XUdpProtocolHeader {
+    uint32_t sequence = 0;
+    uint16_t frame_size = 0;
+    uint8_t flags = 0;
+    uint8_t quality = 0;
+};
+
 struct XUdpStats {
     bool connected = false;
     double rx_fps = 0.0;
@@ -31,6 +46,13 @@ struct XUdpStats {
     uint64_t decode_errors = 0;
     std::string decoder_backend;
     std::string bound_endpoint;
+
+    // Protocol v1 telemetry
+    double loss_rate = 0.0;           // 0.0-1.0 over sliding window
+    uint64_t frames_lost = 0;         // total detected lost frames
+    uint8_t sender_quality = 0;       // last JPEG quality from sender header
+    uint8_t suggested_quality = 0;    // quality we suggest back to sender
+    std::string connection_state;     // "disconnected"/"connecting"/"connected"/"timeout"
 };
 
 // Standalone xUDP 8-byte (<IHH) fragment reassembler (unit-testable without sockets).
@@ -137,6 +159,13 @@ private:
     mutable std::mutex stats_mutex_;
     std::string decoder_backend_;
     std::string bound_endpoint_;
+
+    // Protocol v1: sequence tracking & adaptive quality
+    std::atomic<double> loss_rate_{0.0};
+    std::atomic<uint64_t> frames_lost_{0};
+    std::atomic<uint8_t> sender_quality_{0};
+    std::atomic<uint8_t> suggested_quality_{0};
+    std::atomic<double> last_packet_time_{0.0};
 };
 
 } // namespace mousebot

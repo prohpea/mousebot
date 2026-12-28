@@ -57,6 +57,7 @@ struct AppConfig {
     bool detection_anti_vfx_enabled = true;
     bool detection_disable_empty_fallback = true;
     bool anti_smoke_enabled = true;
+    bool use_gpu_detect = false; // GPU-accelerated HSV range check (DirectCompute)
     bool dynamic_capture_lag_enabled = true;
     float head_estimate_ratio = 0.14f;
     int head_refine_min_pixels = 20;

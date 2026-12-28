@@ -114,7 +114,9 @@ void apply_capkfa_style() {
     st.WindowRounding = 0.0f;
     st.WindowBorderSize = 1.0f;
     st.FrameRounding = 6.0f;
-    st.ChildRounding = 0.0f;
+    st.ChildRounding = 6.0f;
+    st.PopupRounding = 6.0f;
+    st.GrabRounding = 6.0f;
     st.WindowPadding = ImVec2(0, 0);
     st.ItemSpacing = ImVec2(8, 8);
     st.Colors[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.055f, 0.063f, 1.00f); // #0E0E10
@@ -340,13 +342,13 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         float H = vp->WorkSize.y;
 
         // --- Window border glow ---
-        dl->AddRect(wp, ImVec2(wp.x + W, wp.y + H), IM_COL32(16, 185, 129, 15), 0.0f, 0, 1.0f);
+        dl->AddRect(wp, ImVec2(wp.x + W, wp.y + H), IM_COL32(16, 185, 129, 22), 0.0f, 0, 1.2f);
 
         // --- Bar helper: read-only slider ---
         auto draw_bar = [&](float x, float y, float w, float h, float ratio, const char* label, const char* value_text) {
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), IM_COL32(228, 228, 231, 15), 2.0f);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), IM_COL32(228, 228, 231, 15), 3.0f);
             float fw = w * std::min(1.0f, std::max(0.0f, ratio));
-            if (fw > 0) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + fw, y + h), IM_COL32(16, 185, 129, 60), 2.0f);
+            if (fw > 0) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + fw, y + h), IM_COL32(16, 185, 129, 60), 3.0f);
             if (fw > 2) dl->AddCircleFilled(ImVec2(x + fw, y + h * 0.5f), h * 0.7f, IM_COL32(16, 185, 129, 200), 12);
             dl->AddText(ImVec2(x - 55, y - 1), col_dim, label);
             dl->AddText(ImVec2(x + w + 4, y - 1), col_emerald_dim, value_text);
@@ -354,10 +356,10 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
 
         // --- Section card helper ---
         auto draw_section = [&](float x, float y, float w, float h, const char* title) {
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), col_panel, 3.0f);
-            dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), col_border, 3.0f);
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + 2), col_emerald);
-            dl->AddText(ImVec2(x + 8, y + 6), col_section_title, title);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), col_panel, 6.0f);
+            dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), col_border, 6.0f);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + 3), col_emerald, 6.0f, ImDrawFlags_RoundCornersTop);
+            dl->AddText(ImVec2(x + 10, y + 7), col_section_title, title);
         };
 
         // ===== TITLE BAR (28px) =====
@@ -548,7 +550,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                 dl->AddText(ImVec2(lx + 8, ly + 72), col_dim, "Target:");
                 dl->AddText(ImVec2(lx + 60, ly + 72), col_text, tgt_label);
 
-                ly += sh + 4;
+                ly += sh + 6;
             }
 
             // --- Section 2: MODE ---
@@ -577,8 +579,8 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                     ImU32 btn_bd = active ? col_emerald_dim : IM_COL32(228, 228, 231, 20);
                     ImU32 btn_tx = active ? col_emerald : col_dim;
 
-                    dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), btn_bg, 3.0f);
-                    dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), btn_bd, 3.0f);
+                    dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), btn_bg, 5.0f);
+                    dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), btn_bd, 5.0f);
                     ImVec2 ts = ImGui::CalcTextSize(mode_short[i]);
                     dl->AddText(ImVec2(bx + (bw - ts.x) * 0.5f, by + (bh - ts.y) * 0.5f), btn_tx, mode_short[i]);
                 }
@@ -593,7 +595,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                 draw_bar(bar_x, ly + 88, bar_w, 8, cur_cfg.abcurves_y_speed / 5.0f, "SpY", sy_txt);
 
                 // Mode buttons are display-only here; mode clicks use mode grid invisible buttons below
-                ly += sh + 4;
+                ly += sh + 6;
             }
 
             // --- Section 3: SUBSYSTEMS ---
@@ -730,7 +732,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
             float spark_h = spark_total - 4;
 
             dl->AddRectFilled(ImVec2(cx_start, spark_y), ImVec2(cx_start + cw, spark_y + spark_h),
-                              IM_COL32(8, 10, 14, 255), 3.0f);
+                              IM_COL32(8, 10, 14, 255), 6.0f);
             dl->AddText(ImVec2(cx_start + 4, spark_y + 2), col_dim, "PIPELINE LATENCY");
 
             float max_lag = 1.0f;
@@ -749,7 +751,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                 int alpha = 100 + static_cast<int>(155 * ratio);
                 dl->AddRectFilled(ImVec2(bx, spark_draw_y + spark_draw_h - bh),
                                   ImVec2(bx + bar_w - 1, spark_draw_y + spark_draw_h),
-                                  IM_COL32(16, 185, 129, alpha));
+                                  IM_COL32(16, 185, 129, alpha), 2.0f, ImDrawFlags_RoundCornersTop);
             }
         }
 
@@ -781,7 +783,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                 dl->AddText(ImVec2(rx + 8, ry + 50), col_dim, "Targets:");
                 dl->AddText(ImVec2(rx + 70, ry + 50), t.target_count > 0 ? col_emerald : col_dim, buf);
 
-                ry += ch + 4;
+                ry += ch + 6;
             }
 
             // --- Card 2: Pipeline ---
@@ -840,7 +842,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                     pipe_row(ry + 90, "1kHz:", t.tick_1khz_ms);
                 }
 
-                ry += ch + 4;
+                ry += ch + 6;
             }
 
             // --- Card 3: Connection ---
@@ -860,7 +862,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                 dl->AddText(ImVec2(rx + 75, ry + 48), t.abcurves_ready ? col_emerald : col_dim,
                             t.abcurves_status.empty() ? "---" : t.abcurves_status.c_str());
 
-                ry += ch + 4;
+                ry += ch + 6;
             }
 
             // --- Card 4: MAKCU Mouse Buttons ---
@@ -881,8 +883,8 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                     ImU32 bg = pressed ? IM_COL32(16, 185, 129, 200) : IM_COL32(18, 19, 22, 255);
                     ImU32 bd = pressed ? col_emerald : IM_COL32(46, 48, 56, 255);
                     ImU32 tx = pressed ? IM_COL32(240, 253, 250, 255) : IM_COL32(140, 144, 156, 255);
-                    dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), bg, 4.0f);
-                    dl->AddRect(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), bd, 4.0f);
+                    dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), bg, 6.0f);
+                    dl->AddRect(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), bd, 6.0f);
                     ImVec2 ts = ImGui::CalcTextSize(btn_labels[i]);
                     dl->AddText(ImVec2(bx + (btn_w - ts.x) * 0.5f, by + (btn_h - ts.y) * 0.5f), tx, btn_labels[i]);
                 }

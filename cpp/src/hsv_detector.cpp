@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <emmintrin.h> // SSE2 — always available on x64 MSVC
 
 namespace mousebot {
 
@@ -842,11 +843,63 @@ DetectionResult HsvDetector::detect(const uint8_t* bgr, int full_w, int full_h, 
 
     const auto ranges = resolve_ranges(cfg);
 
-    // 2. Single-pass BGR -> HSV + inRange
-    for (size_t i = 0; i < total; ++i) {
-        uint8_t h, s, v;
-        bgr_to_hsv_pixel(src_bgr[i * 3], src_bgr[i * 3 + 1], src_bgr[i * 3 + 2], h, s, v);
-        res.raw_mask[i] = in_ranges(h, s, v, ranges) ? 255 : 0;
+    // 2. BGR -> HSV + range check (GPU compute or CPU SSE2)
+    bool used_gpu = false;
+    if (cfg.use_gpu_detect) {
+        if (!gpu_init_attempted_) {
+            gpu_init_attempted_ = true;
+            gpu_.init();
+        }
+        if (gpu_.is_ready()) {
+            used_gpu = gpu_.detect_mask(src_bgr, width, height, ranges, res.raw_mask.data());
+        }
+    }
+
+    if (!used_gpu) {
+        // CPU SSE2 path: scalar BGR→HSV + 16-wide SSE2 range check
+        constexpr size_t kBatch = 16;
+        alignas(16) uint8_t hb[kBatch], sb[kBatch], vb[kBatch];
+        const __m128i vzero = _mm_setzero_si128();
+        uint8_t* dst = res.raw_mask.data();
+
+        size_t i = 0;
+        const size_t simd_end = total - (total % kBatch);
+        for (; i < simd_end; i += kBatch) {
+            const uint8_t* px = src_bgr + i * 3;
+            for (size_t j = 0; j < kBatch; ++j) {
+                bgr_to_hsv_pixel(px[j * 3], px[j * 3 + 1], px[j * 3 + 2],
+                                 hb[j], sb[j], vb[j]);
+            }
+
+            __m128i hv = _mm_load_si128(reinterpret_cast<const __m128i*>(hb));
+            __m128i sv = _mm_load_si128(reinterpret_cast<const __m128i*>(sb));
+            __m128i vv = _mm_load_si128(reinterpret_cast<const __m128i*>(vb));
+
+            __m128i any = vzero;
+            for (const auto& rg : ranges) {
+                __m128i h_ok = _mm_cmpeq_epi8(
+                    _mm_or_si128(_mm_subs_epu8(_mm_set1_epi8(static_cast<char>(rg.h_min)), hv),
+                                 _mm_subs_epu8(hv, _mm_set1_epi8(static_cast<char>(rg.h_max)))),
+                    vzero);
+                __m128i s_ok = _mm_cmpeq_epi8(
+                    _mm_or_si128(_mm_subs_epu8(_mm_set1_epi8(static_cast<char>(rg.s_min)), sv),
+                                 _mm_subs_epu8(sv, _mm_set1_epi8(static_cast<char>(rg.s_max)))),
+                    vzero);
+                __m128i v_ok = _mm_cmpeq_epi8(
+                    _mm_or_si128(_mm_subs_epu8(_mm_set1_epi8(static_cast<char>(rg.v_min)), vv),
+                                 _mm_subs_epu8(vv, _mm_set1_epi8(static_cast<char>(rg.v_max)))),
+                    vzero);
+                any = _mm_or_si128(any, _mm_and_si128(h_ok, _mm_and_si128(s_ok, v_ok)));
+            }
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), any);
+        }
+
+        // Scalar tail for remaining pixels
+        for (; i < total; ++i) {
+            uint8_t h, s, v;
+            bgr_to_hsv_pixel(src_bgr[i * 3], src_bgr[i * 3 + 1], src_bgr[i * 3 + 2], h, s, v);
+            dst[i] = in_ranges(h, s, v, ranges) ? 255 : 0;
+        }
     }
 
     // 3. Morphology (stable or legacy)

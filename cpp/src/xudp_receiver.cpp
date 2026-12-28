@@ -26,6 +26,18 @@ using fn_tjDestroy = int (*)(void*);
 
 constexpr int kTJPF_BGR = 1;
 
+bool parse_xudp_header(const uint8_t* data, size_t len, XUdpProtocolHeader& out) {
+    if (len < kXudpHeaderSize) return false;
+    uint32_t magic;
+    std::memcpy(&magic, data, 4);
+    if (magic != kXudpMagic) return false;
+    std::memcpy(&out.sequence, data + 4, 4);
+    std::memcpy(&out.frame_size, data + 8, 2);
+    out.flags = data[10];
+    out.quality = data[11];
+    return true;
+}
+
 } // namespace
 
 // ---------------- XUdpFragmentAssembler ----------------
@@ -301,6 +313,11 @@ bool XUdpReceiver::start(const std::string& ip, int port) {
     rx_fps_.store(0.0);
     last_decode_ms_.store(0.0);
     last_frame_age_ms_.store(0.0);
+    loss_rate_.store(0.0);
+    frames_lost_.store(0);
+    sender_quality_.store(0);
+    suggested_quality_.store(0);
+    last_packet_time_.store(0.0);
 
     {
         std::lock_guard<std::mutex> lk(stats_mutex_);
@@ -352,6 +369,18 @@ void XUdpReceiver::recv_loop() {
     std::vector<uint8_t> mjpeg_stream;
     std::vector<uint8_t> latest_batch_jpeg;
 
+    // Protocol v1: sequence tracking & adaptive quality (all local to this thread)
+    uint32_t last_xudp_seq = 0;
+    bool first_xudp_packet = true;
+    uint32_t window_expected = 0;
+    uint32_t window_received = 0;
+    double window_start_t = now_seconds();
+    double low_loss_start_t = 0.0;
+    uint8_t cur_suggested_quality = 80;
+    double last_quality_send_t = 0.0;
+    sockaddr_in sender_addr{};
+    bool have_sender = false;
+
     while (running_.load(std::memory_order_relaxed)) {
         SOCKET s = static_cast<SOCKET>(sock_);
         fd_set rfds;
@@ -370,13 +399,59 @@ void XUdpReceiver::recv_loop() {
         int frames_in_batch = 0;
 
         for (int drain_iter = 0; drain_iter < 128; ++drain_iter) {
+            sockaddr_in from_addr{};
+            int from_len = sizeof(from_addr);
             int n = recvfrom(s, reinterpret_cast<char*>(buf.data()),
-                             static_cast<int>(buf.size()), 0, nullptr, nullptr);
+                             static_cast<int>(buf.size()), 0,
+                             reinterpret_cast<sockaddr*>(&from_addr), &from_len);
             if (n <= 0) break;
 
             const double t_now = now_seconds();
             packets_received_.fetch_add(1, std::memory_order_relaxed);
+            last_packet_time_.store(t_now, std::memory_order_relaxed);
 
+            // --- Protocol v1: XUDP header detection (magic 0x58554450) ---
+            XUdpProtocolHeader xhdr;
+            if (n >= static_cast<int>(kXudpHeaderSize + 100) &&
+                parse_xudp_header(buf.data(), static_cast<size_t>(n), xhdr)) {
+
+                const uint8_t* jpeg_ptr = buf.data() + kXudpHeaderSize;
+                const size_t jpeg_len = static_cast<size_t>(n) - kXudpHeaderSize;
+
+                // Sequence tracking
+                if (!first_xudp_packet) {
+                    if (xhdr.sequence > last_xudp_seq) {
+                        uint32_t gap = xhdr.sequence - last_xudp_seq;
+                        window_expected += gap;
+                        window_received += 1;
+                        if (gap > 1) {
+                            frames_lost_.fetch_add(gap - 1, std::memory_order_relaxed);
+                        }
+                    } else {
+                        window_expected += 1;
+                        window_received += 1;
+                    }
+                } else {
+                    first_xudp_packet = false;
+                    window_expected = 1;
+                    window_received = 1;
+                }
+                last_xudp_seq = xhdr.sequence;
+                sender_quality_.store(xhdr.quality, std::memory_order_relaxed);
+                sender_addr = from_addr;
+                have_sender = true;
+
+                if (jpeg_ptr[0] == 0xFF && jpeg_ptr[1] == 0xD8) {
+                    if (frames_in_batch > 0) drained_drops_.fetch_add(1, std::memory_order_relaxed);
+                    latest_batch_jpeg.assign(jpeg_ptr, jpeg_ptr + jpeg_len);
+                    latest_ts = t_now;
+                    ++frames_in_batch;
+                    mjpeg_stream.clear();
+                }
+                continue;
+            }
+
+            // --- Legacy: fragment reassembly ---
             bool is_frag = false;
             if (assembler_.try_reassemble(buf.data(), static_cast<size_t>(n), t_now, assembled, is_frag)) {
                 if (frames_in_batch > 0) drained_drops_.fetch_add(1, std::memory_order_relaxed);
@@ -436,6 +511,43 @@ void XUdpReceiver::recv_loop() {
 
         if (!latest_batch_jpeg.empty()) {
             submit_raw_jpeg(std::move(latest_batch_jpeg), latest_ts);
+        }
+
+        // --- Protocol v1: loss rate & adaptive quality (runs each select wake) ---
+        const double t_check = now_seconds();
+        if (t_check - window_start_t >= 2.0 && window_expected > 0) {
+            double rate = 1.0 - static_cast<double>(window_received) / static_cast<double>(window_expected);
+            if (rate < 0.0) rate = 0.0;
+            loss_rate_.store(rate, std::memory_order_relaxed);
+
+            uint8_t sq = sender_quality_.load(std::memory_order_relaxed);
+            if (sq == 0) sq = 80;
+            if (rate > 0.05) {
+                cur_suggested_quality = static_cast<uint8_t>(std::max(10, static_cast<int>(sq) - 10));
+                low_loss_start_t = 0.0;
+            } else if (rate < 0.01) {
+                if (low_loss_start_t <= 0.0) low_loss_start_t = t_check;
+                else if (t_check - low_loss_start_t >= 5.0)
+                    cur_suggested_quality = static_cast<uint8_t>(std::min(100, static_cast<int>(sq) + 5));
+            } else {
+                low_loss_start_t = 0.0;
+            }
+            suggested_quality_.store(cur_suggested_quality, std::memory_order_relaxed);
+            window_expected = 0;
+            window_received = 0;
+            window_start_t = t_check;
+        }
+
+        // Send quality suggestion reply to sender (1 Hz)
+        if (have_sender && t_check - last_quality_send_t >= 1.0) {
+            uint8_t reply[6];
+            uint32_t magic = kXudpMagic;
+            std::memcpy(reply, &magic, 4);
+            reply[4] = kXudpCmdQualitySuggest;
+            reply[5] = cur_suggested_quality;
+            sendto(s, reinterpret_cast<const char*>(reply), 6, 0,
+                   reinterpret_cast<const sockaddr*>(&sender_addr), sizeof(sender_addr));
+            last_quality_send_t = t_check;
         }
     }
     timeEndPeriod(1);
@@ -521,10 +633,27 @@ XUdpStats XUdpReceiver::stats() const {
     s.reassembly_drops = reassembly_drops_.load(std::memory_order_relaxed);
     s.queue_drops = queue_drops_.load(std::memory_order_relaxed);
     s.decode_errors = decode_errors_.load(std::memory_order_relaxed);
+    s.loss_rate = loss_rate_.load(std::memory_order_relaxed);
+    s.frames_lost = frames_lost_.load(std::memory_order_relaxed);
+    s.sender_quality = sender_quality_.load(std::memory_order_relaxed);
+    s.suggested_quality = suggested_quality_.load(std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lk(stats_mutex_);
         s.decoder_backend = decoder_backend_;
         s.bound_endpoint = bound_endpoint_;
+    }
+
+    // Connection state derived from packet timing
+    bool running = connected_.load(std::memory_order_relaxed);
+    double last_pkt = last_packet_time_.load(std::memory_order_relaxed);
+    if (!running) {
+        s.connection_state = "disconnected";
+    } else if (last_pkt <= 0.0) {
+        s.connection_state = "connecting";
+    } else if ((now_seconds() - last_pkt) < 2.0) {
+        s.connection_state = "connected";
+    } else {
+        s.connection_state = "timeout";
     }
     return s;
 }

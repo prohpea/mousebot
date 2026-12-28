@@ -454,6 +454,8 @@ void TrackerEngine::tracking_loop() {
             telem_.frame_age_ms = us.frame_age_ms;
             telem_.drained_drops = us.drained_drops;
             telem_.reassembly_drops = us.reassembly_drops;
+            telem_.udp_loss_rate = us.loss_rate;
+            telem_.udp_connection_state = us.connection_state;
             telem_.decoder_backend = us.decoder_backend;
             telem_.udp_endpoint = us.bound_endpoint;
             telem_.mouse_port = mouse_.connected_port();
@@ -626,6 +628,8 @@ void TrackerEngine::tracking_loop() {
             telem_.frame_age_ms = live_age_ms;
             telem_.drained_drops = us.drained_drops;
             telem_.reassembly_drops = us.reassembly_drops;
+            telem_.udp_loss_rate = us.loss_rate;
+            telem_.udp_connection_state = us.connection_state;
             telem_.effective_lag_ms = lag_estimator_.lag_seconds() * 1000.0;
             telem_.tick_1khz_ms = tick_1khz_ms_.load(std::memory_order_relaxed);
             telem_.target_count = static_cast<int>(det.targets.size());

@@ -77,7 +77,7 @@ body{background:var(--bg);color:var(--txt);font-family:Inter,system-ui,sans-seri
 .tab-btn{background:transparent;border:1px solid var(--border);color:var(--mut);padding:6px 12px;border-radius:5px;font-size:11px;font-weight:600;cursor:pointer;transition:.2s;letter-spacing:.02em}
 .tab-btn:hover{border-color:rgba(255,255,255,.12);transform:translateY(-1px)}.tab-btn.active{background:rgba(16,185,129,.1);border-color:rgba(16,185,129,.4);color:var(--em);box-shadow:0 0 10px rgba(16,185,129,.1)}
 .pane{display:none;gap:10px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}.pane.active{display:grid;animation:fadeIn .25s ease}
-.card{background:linear-gradient(135deg,rgba(255,255,255,.035),rgba(255,255,255,.015));border:1px solid var(--border);border-radius:10px;padding:12px;backdrop-filter:blur(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 2px 8px rgba(0,0,0,.3);transition:.2s}
+.card{background:linear-gradient(135deg,rgba(255,255,255,.035),rgba(255,255,255,.015));border:1px solid var(--border);border-radius:12px;padding:12px;backdrop-filter:blur(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 2px 8px rgba(0,0,0,.3);transition:border-color .2s,box-shadow .3s}
 .card:hover{border-color:var(--border2);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 4px 16px rgba(0,0,0,.4)}
 .card h3{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--mut);margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;border-left:2px solid var(--em);padding-left:8px}
 .card h3 .tag{font-family:var(--mono);font-size:9px;color:var(--em);background:rgba(16,185,129,.08);padding:2px 6px;border-radius:3px;letter-spacing:.05em}
@@ -129,6 +129,12 @@ canvas.spark{width:100%;height:130px;background:linear-gradient(180deg,#050507,#
 .rgb-preview{width:32px;height:32px;border-radius:6px;border:1px solid var(--border)}
 #toast{position:fixed;right:16px;bottom:16px;background:rgba(10,10,12,.95);border:1px solid var(--em);color:#34d399;padding:7px 12px;border-radius:6px;font-size:11px;font-weight:600;opacity:0;pointer-events:none;transition:.18s;z-index:80;backdrop-filter:blur(8px);box-shadow:0 0 20px rgba(16,185,129,.15)}
 #toast.show{opacity:1}#toast.err{border-color:var(--cr);color:#f87171;box-shadow:0 0 20px rgba(239,68,68,.15)}
+html{scroll-behavior:smooth}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:3px}::-webkit-scrollbar-thumb:hover{background:rgba(16,185,129,.25)}
+.stat .value{transition:color .3s ease,text-shadow .3s ease}
+.tele-item b{transition:color .3s ease}
+.pill{transition:all .3s ease}
+.aim-btn{transition:all .25s ease}
 </style>
 </head>
 )HUD";
@@ -370,7 +376,7 @@ const char* kHudPart5SystemSidebar = R"HUD(
   <div class="card">
     <h3>Profiles <span class="tag">MANAGE</span></h3>
     <div class="row"><input id="profNewName" type="text" placeholder="Profile name..." style="width:140px"/><button class="btn em" onclick="saveProfile()">Save As</button></div>
-    <div class="row"><button class="btn danger" onclick="postAct('/api/unlock','Unlocked all locks')">Unlock All Locks</button></div>
+    <div class="row"><button class="btn danger" onclick="deleteProfile()">Delete Active</button><button class="btn danger" onclick="postAct('/api/unlock','Unlocked all locks')">Unlock All</button></div>
   </div>
 </div>
 </div>
@@ -424,6 +430,7 @@ function applyPreset(p){const map={purple:[120,160,95,255,70,255],yellow:[20,30,
 async function toggleAim(){if((S.aimbot_activation_type||S.config.aimbot_activation_type)!=='toggle')return;await fetch('/api/toggle',{method:'POST'});pollState();}
 async function loadProfile(name){const r=await fetch('/api/profile/load',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});if(r.ok){toast('Loaded: '+name);pollState(true);}else toast('Profile error',true);}
 async function saveProfile(){const inp=document.getElementById('profNewName');const name=(inp.value||'').trim();if(!name)return toast('Enter name',true);const r=await fetch('/api/profile/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});if(r.ok){inp.value='';toast('Saved: '+name);pollState(true);}else toast('Invalid name',true);}
+async function deleteProfile(){const name=(S.active_profile||'').trim();if(!name||name==='Default')return toast('Cannot delete Default',true);if(!confirm('Delete profile "'+name+'"?'))return;const r=await fetch('/api/profile/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});if(r.ok){toast('Deleted: '+name);pollState(true);}else toast('Delete failed',true);}
 async function postAct(url,msg){await fetch(url,{method:'POST'});toast(msg);pollState();}
 function renderSegs(){const c=S.config;const mark=(id,val)=>{const el=document.getElementById(id);if(el)el.querySelectorAll('button').forEach(b=>b.classList.toggle('active',String(b.dataset.v)===String(val)));};mark('segAct',c.aimbot_activation_type||'toggle');mark('segMode',c.mode||'ABCurves');mark('segComm',c.abcurves_commitment_ms||16);mark('segMorph',c.detection_morph_mode||'legacy');mark('segAimType',c.aim_type||'head');mark('segTrigAct',c.trigger_activation_type||'hold_enable');}
 function renderPresetChips(){document.querySelectorAll('#presetChips .chip').forEach(b=>b.classList.toggle('active',b.dataset.v===(S.config.color||'custom')));}
@@ -756,6 +763,8 @@ std::string LocalWebServer::build_state_json() const {
         {"udp_drop", total_drops},
         {"drained_drops", t.drained_drops},
         {"reassembly_drops", t.reassembly_drops},
+        {"udp_loss_rate", t.udp_loss_rate},
+        {"udp_connection_state", t.udp_connection_state},
         {"eff_lag_ms", t.effective_lag_ms},
         {"tick_1khz_ms", t.tick_1khz_ms},
         {"udp_connected", t.udp_connected},
@@ -1008,6 +1017,25 @@ ApiResponse LocalWebServer::dispatch_api(const std::string& method,
             if (ok) last_config_update_sec_.store(now_sec(), std::memory_order_relaxed);
             return {ok ? 200 : 500, ok ? "200 OK" : "500 Internal Server Error", "application/json",
                     ok ? "{\"ok\":true}" : "{\"ok\":false}"};
+        } catch (...) {
+            return {400, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"bad_json\"}"};
+        }
+    }
+    if ((method == "POST" || method == "DELETE") &&
+        (path == "/api/profile/delete" || path == "/api/profiles/delete")) {
+        try {
+            json b = json::parse(body);
+            if (!b.contains("name") || !b["name"].is_string()) {
+                return {400, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"missing_name\"}"};
+            }
+            std::string name = b["name"].get<std::string>();
+            if (!ConfigStore::is_valid_profile_name(name)) {
+                return {400, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"invalid_profile_name\"}"};
+            }
+            bool ok = config_store_.delete_profile(name);
+            if (ok) last_config_update_sec_.store(now_sec(), std::memory_order_relaxed);
+            return {ok ? 200 : 404, ok ? "200 OK" : "404 Not Found", "application/json",
+                    ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"profile_not_found\"}"};
         } catch (...) {
             return {400, "400 Bad Request", "application/json", "{\"ok\":false,\"error\":\"bad_json\"}"};
         }

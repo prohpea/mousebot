@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.hpp"
+#include "gpu_hsv_detector.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -69,6 +70,10 @@ private:
         int h = 0;
         int hold_count = 0;
     };
+
+    // GPU compute path (lazy-initialized on first use_gpu_detect frame)
+    GpuHsvDetector gpu_;
+    bool gpu_init_attempted_ = false;
 
     // Reusable scratch buffers (zero per-frame heap churn)
     std::vector<uint8_t> roi_bgr_;
