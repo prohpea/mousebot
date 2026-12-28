@@ -1,0 +1,29 @@
+# CMake / C++ build artifacts
+build/
+cpp/build/
+out/
+*.obj
+*.pdb
+*.ilk
+*.idb
+*.tlog
+*.lastbuildstate
+
+# Runtime generated state / temp files
+*.log
+*.tmp
+imgui.ini
+_test_tmp_*.json
+
+# Release binaries (versioned backups)
+releases/
+
+# Runtime config (personal settings)
+config.json
+config.json.bak
+
+# IDE / Workspace metadata
+.idea/
+.vscode/
+.vs/
+graphify-out/
