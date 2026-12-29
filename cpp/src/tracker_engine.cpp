@@ -668,6 +668,14 @@ void TrackerEngine::tracking_loop() {
             telem_.target_count = static_cast<int>(det.targets.size());
             telem_.frame_width = frame.width;
             telem_.frame_height = frame.height;
+            telem_.has_target = has_locked_target_.load(std::memory_order_acquire);
+            if (telem_.has_target) {
+                telem_.target_dx = locked_x_.load(std::memory_order_relaxed) - frame.width * 0.5f;
+                telem_.target_dy = locked_y_.load(std::memory_order_relaxed) - frame.height * 0.5f;
+            } else {
+                telem_.target_dx = 0.0f;
+                telem_.target_dy = 0.0f;
+            }
             telem_.decoder_backend = us.decoder_backend;
             telem_.udp_endpoint = us.bound_endpoint;
             telem_.mouse_port = mouse_.connected_port();

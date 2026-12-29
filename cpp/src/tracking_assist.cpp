@@ -237,6 +237,15 @@ bool AntiSmokeFilter::is_bbox_plausible(const Rect& bbox, const DetectionResult&
     if (fill_ratio >= 0.78 && valid_components <= 2) return false;
     if (bbox_area_ratio >= 0.08 && fill_ratio >= 0.30) return false;
 
+    // Too many scattered components = particle/VFX noise
+    if (valid_components >= 6 && fill_ratio < 0.50) return false;
+
+    // Largest component too short relative to bbox = flat smoke/ground effect
+    if (bh >= 25 && lh > 0) {
+        double height_cover = static_cast<double>(lh) / static_cast<double>(bh);
+        if (height_cover < 0.25 && fill_ratio >= 0.10) return false;
+    }
+
     return true;
 }
 
@@ -341,7 +350,7 @@ std::vector<DetectedTarget> TargetSmoother::stabilize(const std::vector<Detected
                                                       float ema_alpha, int switch_confirm_frames, float switch_radius) {
     ema_alpha_ = std::clamp(ema_alpha, 0.0f, 1.0f);
     switch_confirm_frames_ = std::max(1, switch_confirm_frames);
-    switch_radius_px_ = std::max(2.0f, switch_radius);
+    switch_radius_px_ = std::max(6.0f, switch_radius);
     return stabilize(targets, center_x, center_y);
 }
 

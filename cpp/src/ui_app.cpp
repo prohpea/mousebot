@@ -112,55 +112,18 @@ void apply_capkfa_style() {
     ImGui::StyleColorsDark();
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = 0.0f;
-    st.WindowBorderSize = 1.0f;
+    st.WindowBorderSize = 0.0f;
     st.FrameRounding = 6.0f;
-    st.ChildRounding = 6.0f;
-    st.PopupRounding = 6.0f;
+    st.ChildRounding = 8.0f;
+    st.PopupRounding = 8.0f;
     st.GrabRounding = 6.0f;
     st.WindowPadding = ImVec2(0, 0);
     st.ItemSpacing = ImVec2(8, 8);
-    st.Colors[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.055f, 0.063f, 1.00f); // #0E0E10
-    st.Colors[ImGuiCol_Border] = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    st.Colors[ImGuiCol_Separator] = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    st.Colors[ImGuiCol_Text] = ImVec4(0.90f, 0.91f, 0.93f, 1.00f);
-    st.Colors[ImGuiCol_TextDisabled] = ImVec4(0.48f, 0.50f, 0.54f, 1.00f);
-}
-
-void draw_status_dot(bool ok) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImVec2 center(p.x + 6.0f, p.y + 8.0f);
-    ImU32 glow = ok ? IM_COL32(34, 197, 94, 55) : IM_COL32(239, 68, 68, 55);
-    ImU32 core = ok ? IM_COL32(34, 197, 94, 255) : IM_COL32(239, 68, 68, 255);
-    dl->AddCircleFilled(center, 6.0f, glow, 16);
-    dl->AddCircleFilled(center, 3.2f, core, 16);
-    ImGui::Dummy(ImVec2(16.0f, 16.0f));
-}
-
-void draw_keycap(const char* label, bool active, float width = 34.0f) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImVec2 sz(width, 26.0f);
-    ImU32 bg = active ? IM_COL32(24, 78, 66, 255) : IM_COL32(18, 19, 22, 255);
-    ImU32 border = active ? IM_COL32(45, 212, 191, 220) : IM_COL32(46, 48, 56, 255);
-    ImU32 txt = active ? IM_COL32(240, 253, 250, 255) : IM_COL32(140, 144, 156, 255);
-
-    dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), bg, 6.0f);
-    dl->AddRect(p, ImVec2(p.x + sz.x, p.y + sz.y), border, 6.0f, 0, 1.0f);
-    ImVec2 ts = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(p.x + (sz.x - ts.x) * 0.5f, p.y + (sz.y - ts.y) * 0.5f), txt, label);
-    ImGui::Dummy(sz);
-}
-
-void draw_badge(const char* text) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 ts = ImGui::CalcTextSize(text);
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImVec2 sz(ts.x + 18.0f, 20.0f);
-    dl->AddRectFilled(ImVec2(p.x, p.y - 2.0f), ImVec2(p.x + sz.x, p.y - 2.0f + sz.y),
-                      IM_COL32(20, 58, 66, 255), 10.0f);
-    dl->AddText(ImVec2(p.x + 9.0f, p.y + 1.0f), IM_COL32(56, 189, 208, 255), text);
-    ImGui::Dummy(sz);
+    st.Colors[ImGuiCol_WindowBg] = ImVec4(0.055f, 0.063f, 0.078f, 1.00f);
+    st.Colors[ImGuiCol_Border] = ImVec4(0.16f, 0.19f, 0.25f, 1.00f);
+    st.Colors[ImGuiCol_Separator] = ImVec4(0.16f, 0.19f, 0.25f, 1.00f);
+    st.Colors[ImGuiCol_Text] = ImVec4(0.93f, 0.94f, 0.96f, 1.00f);
+    st.Colors[ImGuiCol_TextDisabled] = ImVec4(0.45f, 0.48f, 0.55f, 1.00f);
 }
 
 struct D3DPreviewTexture {
@@ -240,15 +203,12 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
     apply_capkfa_style();
 
     // Load Segoe UI font (available on all Windows)
-    ImFont* font_small = nullptr;
     {
         ImFontConfig fc;
         fc.SizePixels = 14.0f;
-        ImFont* f14 = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 14.0f, &fc);
-        font_small = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 11.0f);
+        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisb.ttf", 14.0f, &fc);
         io.Fonts->Build();
         if (io.Fonts->Fonts.empty()) io.Fonts->AddFontDefault();
-        (void)f14;
     }
 
     ImGui_ImplWin32_Init(hwnd);
@@ -318,16 +278,16 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         ImGui::Begin("##MainContent", nullptr, flags);
 
         // --- Color palette ---
-        const ImU32 col_bg        = IM_COL32(10, 10, 12, 255);
-        const ImU32 col_panel     = IM_COL32(16, 185, 129, 10);
-        const ImU32 col_border    = IM_COL32(16, 185, 129, 20);
-        const ImU32 col_emerald   = IM_COL32(16, 185, 129, 255);
-        const ImU32 col_emerald_dim = IM_COL32(16, 185, 129, 100);
-        const ImU32 col_red       = IM_COL32(239, 68, 68, 255);
-        const ImU32 col_amber     = IM_COL32(245, 158, 11, 255);
-        const ImU32 col_text      = IM_COL32(228, 228, 231, 255);
-        const ImU32 col_dim       = IM_COL32(228, 228, 231, 100);
-        const ImU32 col_section_title = IM_COL32(16, 185, 129, 128);
+        const ImU32 col_bg        = IM_COL32(14, 16, 20, 255);
+        const ImU32 col_panel     = IM_COL32(22, 27, 36, 255);
+        const ImU32 col_border    = IM_COL32(38, 48, 64, 255);
+        const ImU32 col_emerald   = IM_COL32(52, 211, 153, 255);
+        const ImU32 col_emerald_dim = IM_COL32(52, 211, 153, 140);
+        const ImU32 col_red       = IM_COL32(248, 113, 113, 255);
+        const ImU32 col_amber     = IM_COL32(251, 191, 36, 255);
+        const ImU32 col_text      = IM_COL32(237, 237, 242, 255);
+        const ImU32 col_dim       = IM_COL32(148, 155, 170, 255);
+        const ImU32 col_section_title = IM_COL32(52, 211, 153, 210);
 
         EngineTelemetry t = engine.telemetry();
         AppConfig cur_cfg = config_store.snapshot();
@@ -342,107 +302,57 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         float H = vp->WorkSize.y;
 
         // --- Window border glow ---
-        dl->AddRect(wp, ImVec2(wp.x + W, wp.y + H), IM_COL32(16, 185, 129, 22), 0.0f, 0, 1.2f);
-
-        // --- Bar helper: read-only slider ---
-        auto draw_bar = [&](float x, float y, float w, float h, float ratio, const char* label, const char* value_text) {
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), IM_COL32(228, 228, 231, 15), 3.0f);
-            float fw = w * std::min(1.0f, std::max(0.0f, ratio));
-            if (fw > 0) dl->AddRectFilled(ImVec2(x, y), ImVec2(x + fw, y + h), IM_COL32(16, 185, 129, 60), 3.0f);
-            if (fw > 2) dl->AddCircleFilled(ImVec2(x + fw, y + h * 0.5f), h * 0.7f, IM_COL32(16, 185, 129, 200), 12);
-            dl->AddText(ImVec2(x - 55, y - 1), col_dim, label);
-            dl->AddText(ImVec2(x + w + 4, y - 1), col_emerald_dim, value_text);
-        };
+        dl->AddRect(wp, ImVec2(wp.x + W, wp.y + H), IM_COL32(52, 211, 153, 40), 0.0f, 0, 1.5f);
 
         // --- Section card helper ---
         auto draw_section = [&](float x, float y, float w, float h, const char* title) {
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), col_panel, 6.0f);
-            dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), col_border, 6.0f);
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + 3), col_emerald, 6.0f, ImDrawFlags_RoundCornersTop);
-            dl->AddText(ImVec2(x + 10, y + 7), col_section_title, title);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), col_panel, 8.0f);
+            dl->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + w, y + 20),
+                IM_COL32(52, 211, 153, 18), IM_COL32(52, 211, 153, 18),
+                IM_COL32(52, 211, 153, 0), IM_COL32(52, 211, 153, 0));
+            dl->AddRectFilled(ImVec2(x + 1, y), ImVec2(x + w - 1, y + 2),
+                IM_COL32(52, 211, 153, 160), 8.0f, ImDrawFlags_RoundCornersTop);
+            dl->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), col_border, 8.0f, 0, 0.7f);
+            dl->AddText(ImVec2(x + 10, y + 5), col_section_title, title);
         };
 
-        // ===== TITLE BAR (28px) =====
+        // ===== TITLE BAR (32px) =====
+        static int active_tab = 0; // 0=Dashboard, 1=Preview
         {
-            float tb_h = 28.0f;
-            dl->AddRectFilled(wp, ImVec2(wp.x + W, wp.y + tb_h), IM_COL32(14, 14, 16, 255));
-            dl->AddLine(ImVec2(wp.x, wp.y + tb_h), ImVec2(wp.x + W, wp.y + tb_h), col_border);
+            float tb_h = 32.0f;
+            dl->AddRectFilled(wp, ImVec2(wp.x + W, wp.y + tb_h), IM_COL32(13, 17, 23, 255));
+            dl->AddRectFilled(ImVec2(wp.x, wp.y + tb_h - 1), ImVec2(wp.x + W, wp.y + tb_h),
+                IM_COL32(52, 211, 153, 40));
 
-            // Logo dot
-            dl->AddCircleFilled(ImVec2(wp.x + 14, wp.y + 14), 4.0f, col_emerald, 12);
-            dl->AddText(ImVec2(wp.x + 24, wp.y + 7), col_emerald, "MOUSEBOT");
-            dl->AddText(ImVec2(wp.x + 100, wp.y + 7), col_dim, "CTRL PANEL");
+            // Logo dot + title
+            dl->AddCircleFilled(ImVec2(wp.x + 16, wp.y + 16), 5.0f, col_emerald, 14);
+            dl->AddText(ImVec2(wp.x + 28, wp.y + 10), col_text, "MousebotCpp");
 
-            // "Web Configs" link
-            {
-                const char* web_lbl = "Web Configs";
-                ImVec2 wts = ImGui::CalcTextSize(web_lbl);
-                float wx = wp.x + 185;
-                float wy = wp.y + 7;
-                dl->AddText(ImVec2(wx, wy), col_emerald_dim, web_lbl);
-                // Underline on hover drawn after invisible button below
-            }
+            // Version badge
+            float vx = wp.x + 112;
+            dl->AddRectFilled(ImVec2(vx, wp.y + 8), ImVec2(vx + 36, wp.y + 24),
+                IM_COL32(52, 211, 153, 35), 4.0f);
+            dl->AddText(ImVec2(vx + 5, wp.y + 9), col_emerald, "v1.5");
 
-            // Connection status dots
-            float dx = wp.x + W - 310;
-            auto dot_status = [&](float x, float y, bool ok, const char* lbl) {
-                if (ok) dl->AddCircleFilled(ImVec2(x, y), 6.0f, IM_COL32(16, 185, 129, 40), 12);
-                dl->AddCircleFilled(ImVec2(x, y), 3.0f, ok ? col_emerald : col_red, 12);
-                dl->AddText(ImVec2(x + 7, y - 6), col_dim, lbl);
-            };
-            dot_status(dx, wp.y + 14, t.udp_connected, "UDP");
-            dot_status(dx + 44, wp.y + 14, t.mouse_connected, "SER");
-            dot_status(dx + 88, wp.y + 14, t.abcurves_ready, "RCS");
+            // Subtitle
+            dl->AddText(ImVec2(vx + 44, wp.y + 10), col_dim, "// Obsidian Tactical HUD");
 
-            // AIM button (before window buttons)
-            float aim_x = wp.x + W - 164;
-            float aim_y = wp.y + 4;
-            if (is_on) {
-                float pulse = 0.5f + 0.5f * sinf(static_cast<float>(ImGui::GetTime()) * 3.0f);
-                dl->AddRectFilled(ImVec2(aim_x - 4, aim_y - 2), ImVec2(aim_x + 72, aim_y + 24),
-                                  IM_COL32(16, 185, 129, static_cast<int>(12 + 30 * pulse)), 6.0f);
-            }
-            ImU32 aim_bg = is_on ? IM_COL32(16, 100, 70, 255) : IM_COL32(100, 30, 30, 255);
-            ImU32 aim_fg = is_on ? IM_COL32(16, 255, 160, 255) : IM_COL32(255, 100, 100, 255);
-            dl->AddRectFilled(ImVec2(aim_x, aim_y), ImVec2(aim_x + 68, aim_y + 20), aim_bg, 4.0f);
-            const char* aim_label = is_on ? "AIM ON" : "AIM OFF";
-            ImVec2 ats = ImGui::CalcTextSize(aim_label);
-            dl->AddText(ImVec2(aim_x + (68 - ats.x) * 0.5f, aim_y + (20 - ats.y) * 0.5f), aim_fg, aim_label);
+            // Right side: "Light" label + window buttons
+            float wb_x = wp.x + W - 68;
+            ImU32 wb_col = IM_COL32(160, 165, 175, 180);
+            dl->AddText(ImVec2(wb_x - 36, wp.y + 10), IM_COL32(100, 105, 115, 160), "Light");
 
-            // Window buttons drawn with primitives (no Unicode font dependency)
-            float wb_x = wp.x + W - 84; // 3 buttons * 28px = 84
-            float wb_y = wp.y;
-            ImU32 wb_col = IM_COL32(180, 180, 180, 180);
-            // Minimize: horizontal line
-            dl->AddLine(ImVec2(wb_x + 8, wb_y + 14), ImVec2(wb_x + 20, wb_y + 14), wb_col, 1.5f);
-            // Maximize: square outline
-            dl->AddRect(ImVec2(wb_x + 36, wb_y + 8), ImVec2(wb_x + 48, wb_y + 20), wb_col, 0.0f, 0, 1.5f);
-            // Close: X cross
-            dl->AddLine(ImVec2(wb_x + 64, wb_y + 8), ImVec2(wb_x + 76, wb_y + 20), wb_col, 1.5f);
-            dl->AddLine(ImVec2(wb_x + 76, wb_y + 8), ImVec2(wb_x + 64, wb_y + 20), wb_col, 1.5f);
+            // Minimize line
+            dl->AddLine(ImVec2(wb_x + 4, wp.y + 16), ImVec2(wb_x + 16, wp.y + 16), wb_col, 1.5f);
+            // Close X
+            dl->AddLine(ImVec2(wb_x + 30, wp.y + 10), ImVec2(wb_x + 42, wp.y + 22), wb_col, 1.5f);
+            dl->AddLine(ImVec2(wb_x + 42, wp.y + 10), ImVec2(wb_x + 30, wp.y + 22), wb_col, 1.5f);
         }
 
-        // Web Config click region (must be BEFORE drag regions)
-        {
-            ImGui::SetCursorPos(ImVec2(185, 4));
-            if (ImGui::InvisibleButton("##WebConfig", ImVec2(78, 20))) {
-                ShellExecuteW(nullptr, L"open", L"http://127.0.0.1:8080", nullptr, nullptr, SW_SHOWNORMAL);
-            }
-            if (ImGui::IsItemHovered()) {
-                ImVec2 p(wp.x + 185, wp.y + 19);
-                dl->AddLine(p, ImVec2(p.x + 78, p.y), col_emerald_dim);
-                ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            }
-        }
-
-        // Draggable title bar: two regions with gap for Web button
+        // Title bar drag region
         ImGui::SetCursorPos(ImVec2(0, 0));
-        ImGui::InvisibleButton("##TitleDragL", ImVec2(183, 28));
-        bool drag_l = ImGui::IsItemHovered();
-        ImGui::SetCursorPos(ImVec2(265, 0));
-        ImGui::InvisibleButton("##TitleDragR", ImVec2(W - 170 - 265, 28));
-        bool drag_r = ImGui::IsItemHovered();
-        if ((drag_l || drag_r) && ImGui::IsMouseClicked(0)) {
+        ImGui::InvisibleButton("##TitleDrag", ImVec2(W - 72, 32));
+        if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0)) {
             dragging = true;
             POINT cursor{};
             GetCursorPos(&cursor);
@@ -462,475 +372,329 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
             }
         }
 
-        // AIM button click region
+        // Window button click regions
         {
-            ImGui::SetCursorPos(ImVec2(W - 164, 4));
-            if (ImGui::InvisibleButton("##AimToggle", ImVec2(68, 20))) {
-                if (is_toggle) {
-                    if (!cur_cfg.enableaim) {
-                        config_store.mutate([](AppConfig& cfg) { cfg.enableaim = true; });
-                        config_store.save(config_store.loaded_path());
-                        web_server.notify_config_updated();
-                        engine.set_aim_toggle_state(true);
-                    } else {
-                        engine.toggle_aim_state();
-                    }
-                }
-            }
-        }
-
-        // Window button click regions: minimize, maximize(no-op), close
-        {
-            ImGui::SetCursorPos(ImVec2(W - 84, 0));
-            if (ImGui::InvisibleButton("##WinMin", ImVec2(28, 28))) {
+            float wb_x_rel = W - 68;
+            ImGui::SetCursorPos(ImVec2(wb_x_rel, 0));
+            if (ImGui::InvisibleButton("##WinMin", ImVec2(26, 32))) {
                 ShowWindow(hwnd, SW_MINIMIZE);
             }
             if (ImGui::IsItemHovered()) {
-                ImVec2 p(wp.x + W - 84, wp.y);
-                dl->AddRectFilled(p, ImVec2(p.x + 28, p.y + 28), IM_COL32(255, 255, 255, 20));
+                ImVec2 p(wp.x + wb_x_rel, wp.y);
+                dl->AddRectFilled(p, ImVec2(p.x + 26, p.y + 32), IM_COL32(255, 255, 255, 20));
             }
 
-            ImGui::SetCursorPos(ImVec2(W - 56, 0));
-            ImGui::InvisibleButton("##WinMax", ImVec2(28, 28)); // no-op
-            if (ImGui::IsItemHovered()) {
-                ImVec2 p(wp.x + W - 56, wp.y);
-                dl->AddRectFilled(p, ImVec2(p.x + 28, p.y + 28), IM_COL32(255, 255, 255, 20));
-            }
-
-            ImGui::SetCursorPos(ImVec2(W - 28, 0));
-            if (ImGui::InvisibleButton("##WinClose", ImVec2(28, 28))) {
-                done = true;
+            ImGui::SetCursorPos(ImVec2(wb_x_rel + 26, 0));
+            if (ImGui::InvisibleButton("##WinClose", ImVec2(42, 32))) {
+                if (MessageBoxA(hwnd, "Quit MousebotCpp?", "Confirm", MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
+                    done = true;
             }
             if (ImGui::IsItemHovered()) {
-                ImVec2 p(wp.x + W - 28, wp.y);
-                dl->AddRectFilled(p, ImVec2(p.x + 28, p.y + 28), IM_COL32(200, 40, 40, 180));
+                ImVec2 p(wp.x + wb_x_rel + 26, wp.y);
+                dl->AddRectFilled(p, ImVec2(p.x + 42, p.y + 32), IM_COL32(200, 40, 40, 180));
             }
         }
 
-        // ===== 3-COLUMN BODY (y=28 to y=456) =====
-        float body_y = wp.y + 28;
-        float body_h = H - 28 - 24; // title=28, bottom=24
-        float col_left_w = 240.0f;
-        float col_right_w = 200.0f;
-        float col_center_w = W - col_left_w - col_right_w;
+        // ===== SIDEBAR (130px) + CONTENT BODY =====
+        float sidebar_w = 130.0f;
+        float body_y = wp.y + 32;
+        float body_h = H - 32;
 
-        // ===== LEFT COLUMN: CONTROLS (x=0..240) =====
+        // Sidebar background
+        dl->AddRectFilled(ImVec2(wp.x, body_y), ImVec2(wp.x + sidebar_w, wp.y + H),
+            IM_COL32(11, 14, 19, 255));
+        dl->AddLine(ImVec2(wp.x + sidebar_w, body_y), ImVec2(wp.x + sidebar_w, wp.y + H),
+            IM_COL32(30, 38, 52, 255));
+
+        // Sidebar tabs
         {
-            float lx = wp.x + 6;
-            float ly = body_y + 4;
-            float lw = col_left_w - 12;
+            float tx = wp.x + 10;
+            float ty = body_y + 14;
+            float tw = sidebar_w - 20;
+            float th = 30.0f;
 
-            // --- Section 1: AIM SETTINGS ---
-            {
-                float sh = 108;
-                draw_section(lx, ly, lw, sh, "AIM SETTINGS");
-                // Active/off badge
-                const char* badge = cur_cfg.enableaim ? "ACTIVE" : "OFF";
-                ImVec2 bts = ImGui::CalcTextSize(badge);
-                ImU32 badge_bg = cur_cfg.enableaim ? IM_COL32(16, 185, 129, 40) : IM_COL32(239, 68, 68, 40);
-                ImU32 badge_fg = cur_cfg.enableaim ? col_emerald : col_red;
-                dl->AddRectFilled(ImVec2(lx + lw - bts.x - 18, ly + 4), ImVec2(lx + lw - 4, ly + 18), badge_bg, 8.0f);
-                dl->AddText(ImVec2(lx + lw - bts.x - 11, ly + 5), badge_fg, badge);
+            auto draw_tab = [&](float y, const char* label, int idx, const char* btn_id) {
+                bool sel = (active_tab == idx);
+                ImU32 tbg = sel ? col_emerald : IM_COL32(0, 0, 0, 0);
+                ImU32 ttx = sel ? IM_COL32(255, 255, 255, 255) : col_dim;
+                dl->AddRectFilled(ImVec2(tx, y), ImVec2(tx + tw, y + th), tbg, 8.0f);
+                if (!sel && ImGui::IsMouseHoveringRect(ImVec2(tx, y), ImVec2(tx + tw, y + th)))
+                    dl->AddRectFilled(ImVec2(tx, y), ImVec2(tx + tw, y + th), IM_COL32(255, 255, 255, 8), 8.0f);
+                ImVec2 ts = ImGui::CalcTextSize(label);
+                dl->AddText(ImVec2(tx + (tw - ts.x) * 0.5f, y + (th - ts.y) * 0.5f), ttx, label);
+                ImGui::SetCursorPos(ImVec2(tx - wp.x, y - wp.y));
+                if (ImGui::InvisibleButton(btn_id, ImVec2(tw, th))) active_tab = idx;
+            };
 
-                float bar_x = lx + 60;
-                float bar_w = lw - 100;
-                char vt[16];
+            draw_tab(ty, "Dashboard", 0, "##TabDash");
+            draw_tab(ty + th + 6, "Preview", 1, "##TabPrev");
 
-                std::snprintf(vt, sizeof(vt), "%.1f", static_cast<double>(cur_cfg.fovsize));
-                draw_bar(bar_x, ly + 22, bar_w, 8, cur_cfg.fovsize / 200.0f, "FOV", vt);
-
-                std::snprintf(vt, sizeof(vt), "%.1f", static_cast<double>(cur_cfg.deadzone_fovsize));
-                draw_bar(bar_x, ly + 38, bar_w, 8, cur_cfg.deadzone_fovsize / 30.0f, "DZ", vt);
-
-                std::snprintf(vt, sizeof(vt), "%.0f", static_cast<double>(cur_cfg.abcurves_max_step));
-                draw_bar(bar_x, ly + 54, bar_w, 8, cur_cfg.abcurves_max_step / 100.0f, "Step", vt);
-
-                // Target type
-                const char* tgt_label = cur_cfg.aim_type.c_str();
-                dl->AddText(ImVec2(lx + 8, ly + 72), col_dim, "Target:");
-                dl->AddText(ImVec2(lx + 60, ly + 72), col_text, tgt_label);
-
-                ly += sh + 6;
+            // Web Config button at bottom of sidebar
+            float by_btn = wp.y + H - 46;
+            dl->AddRectFilled(ImVec2(tx, by_btn), ImVec2(tx + tw, by_btn + 32),
+                IM_COL32(52, 211, 153, 12), 8.0f);
+            dl->AddRect(ImVec2(tx, by_btn), ImVec2(tx + tw, by_btn + 32),
+                IM_COL32(52, 211, 153, 100), 8.0f);
+            ImVec2 wts = ImGui::CalcTextSize("Web Config");
+            dl->AddText(ImVec2(tx + (tw - wts.x) * 0.5f, by_btn + (32 - wts.y) * 0.5f),
+                col_emerald, "Web Config");
+            ImGui::SetCursorPos(ImVec2(tx - wp.x, by_btn - wp.y));
+            if (ImGui::InvisibleButton("##WebCfgSide", ImVec2(tw, 32))) {
+                ShellExecuteW(nullptr, L"open", L"http://127.0.0.1:8080", nullptr, nullptr, SW_SHOWNORMAL);
             }
+            if (ImGui::IsItemHovered()) {
+                dl->AddRectFilled(ImVec2(tx, by_btn), ImVec2(tx + tw, by_btn + 32),
+                    IM_COL32(52, 211, 153, 25), 8.0f);
+            }
+        }
 
-            // --- Section 2: MODE ---
+        // ===== CONTENT AREA =====
+        float cx = wp.x + sidebar_w + 12;
+        float cy = body_y + 10;
+        float cw = W - sidebar_w - 24;
+
+        if (active_tab == 0) {
+            // ===== DASHBOARD TAB =====
+
+            // --- AIM TOGGLE + MAGNET row ---
             {
-                float sh = 118;
-                draw_section(lx, ly, lw, sh, "MODE");
-                // Badge with current mode
-                ImVec2 mts = ImGui::CalcTextSize(cur_cfg.mode.c_str());
-                dl->AddRectFilled(ImVec2(lx + lw - mts.x - 18, ly + 4), ImVec2(lx + lw - 4, ly + 18),
-                                  IM_COL32(16, 185, 129, 30), 8.0f);
-                dl->AddText(ImVec2(lx + lw - mts.x - 11, ly + 5), col_emerald_dim, cur_cfg.mode.c_str());
-
-                // 1x4 mode grid
-                static const char* mode_names[4] = {"ABCurves", "Normal", "WindMouse", "Flick"};
-                static const char* mode_short[4] = {"AB", "Nrm", "Wnd", "Flk"};
-                float bw = (lw - 24) / 4.0f;
-                float bh = 18.0f;
-                for (int i = 0; i < 4; ++i) {
-                    int col = i;
-                    int row = 0;
-                    float bx = lx + 6 + col * (bw + 2);
-                    float by = ly + 22 + row * (bh + 3);
-                    bool active = (cur_cfg.mode == mode_names[i]);
-
-                    ImU32 btn_bg = active ? IM_COL32(16, 185, 129, 40) : IM_COL32(228, 228, 231, 8);
-                    ImU32 btn_bd = active ? col_emerald_dim : IM_COL32(228, 228, 231, 20);
-                    ImU32 btn_tx = active ? col_emerald : col_dim;
-
-                    dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + bh), btn_bg, 5.0f);
-                    dl->AddRect(ImVec2(bx, by), ImVec2(bx + bw, by + bh), btn_bd, 5.0f);
-                    ImVec2 ts = ImGui::CalcTextSize(mode_short[i]);
-                    dl->AddText(ImVec2(bx + (bw - ts.x) * 0.5f, by + (bh - ts.y) * 0.5f), btn_tx, mode_short[i]);
+                float aim_w = cw * 0.64f;
+                float aim_h = 36.0f;
+                ImU32 aim_bg = is_on ? IM_COL32(16, 80, 64, 255) : IM_COL32(0, 0, 0, 0);
+                ImU32 aim_bd = is_on ? col_emerald : col_emerald_dim;
+                ImU32 aim_tx = is_on ? IM_COL32(52, 255, 170, 255) : col_emerald_dim;
+                if (is_on) {
+                    float pulse = 0.5f + 0.5f * sinf(static_cast<float>(ImGui::GetTime()) * 3.0f);
+                    dl->AddRectFilled(ImVec2(cx - 2, cy - 2), ImVec2(cx + aim_w + 2, cy + aim_h + 2),
+                        IM_COL32(52, 211, 153, static_cast<int>(10 + 25 * pulse)), 10.0f);
                 }
+                dl->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + aim_w, cy + aim_h), aim_bg, 8.0f);
+                dl->AddRect(ImVec2(cx, cy), ImVec2(cx + aim_w, cy + aim_h), aim_bd, 8.0f, 0, 1.5f);
 
-                // Speed X/Y bars
-                char sx_txt[16], sy_txt[16];
-                std::snprintf(sx_txt, sizeof(sx_txt), "%.2f", static_cast<double>(cur_cfg.abcurves_x_speed));
-                std::snprintf(sy_txt, sizeof(sy_txt), "%.2f", static_cast<double>(cur_cfg.abcurves_y_speed));
-                float bar_x = lx + 60;
-                float bar_w = lw - 100;
-                draw_bar(bar_x, ly + 72, bar_w, 8, cur_cfg.abcurves_x_speed / 5.0f, "SpX", sx_txt);
-                draw_bar(bar_x, ly + 88, bar_w, 8, cur_cfg.abcurves_y_speed / 5.0f, "SpY", sy_txt);
+                char aim_txt[64];
+                const char* act = is_toggle ? "TOGGLE" : "HOLD";
+                std::snprintf(aim_txt, sizeof(aim_txt), "AIM %s: %s   [Mouse 5]", act, is_on ? "ON" : "OFF");
+                ImVec2 ats = ImGui::CalcTextSize(aim_txt);
+                dl->AddText(ImVec2(cx + (aim_w - ats.x) * 0.5f, cy + (aim_h - ats.y) * 0.5f), aim_tx, aim_txt);
 
-                // Mode buttons are display-only here; mode clicks use mode grid invisible buttons below
-                ly += sh + 6;
-            }
-
-            // --- Section 3: SUBSYSTEMS ---
-            {
-                float sh = 40;
-                draw_section(lx, ly, lw, sh, "SUBSYSTEMS");
-
-                auto sub_row = [&](float y, const char* label, bool on) {
-                    dl->AddText(ImVec2(lx + 8, y), col_dim, label);
-                    ImU32 sc = on ? col_emerald : col_red;
-                    dl->AddText(ImVec2(lx + 70, y), sc, on ? "ON" : "OFF");
-                };
-                sub_row(ly + 22, "Trig:", cur_cfg.trigger_enabled);
-            }
-
-            // Mode grid click regions
-            {
-                static const char* mode_names[4] = {"ABCurves", "Normal", "WindMouse", "Flick"};
-                float bw = (lw - 24) / 4.0f;
-                float bh = 18.0f;
-                // ly was advanced past aim settings; recalculate mode section y
-                float mode_y = body_y + 4 + 108 + 4; // after aim section
-                for (int i = 0; i < 4; ++i) {
-                    int col = i;
-                    int row = 0;
-                    float bx = 6 + 6 + col * (bw + 2); // relative to window
-                    float by = (mode_y - wp.y) + 22 + row * (bh + 3);
-                    char btn_id[32];
-                    std::snprintf(btn_id, sizeof(btn_id), "##mode_%d", i);
-                    ImGui::SetCursorPos(ImVec2(bx, by));
-                    if (ImGui::InvisibleButton(btn_id, ImVec2(bw, bh))) {
-                        config_store.mutate([&](AppConfig& c) { c.mode = mode_names[i]; });
-                        config_store.save(config_store.loaded_path());
-                        web_server.notify_config_updated();
+                ImGui::SetCursorPos(ImVec2(cx - wp.x, cy - wp.y));
+                if (ImGui::InvisibleButton("##AimBtn", ImVec2(aim_w, aim_h))) {
+                    if (is_toggle) {
+                        if (!cur_cfg.enableaim) {
+                            config_store.mutate([](AppConfig& cfg) { cfg.enableaim = true; });
+                            config_store.save(config_store.loaded_path());
+                            web_server.notify_config_updated();
+                            engine.set_aim_toggle_state(true);
+                        } else {
+                            engine.toggle_aim_state();
+                        }
                     }
                 }
+
+                // MAGNET placeholder
+                float mag_x = cx + aim_w + 8;
+                float mag_w = cw - aim_w - 8;
+                dl->AddRectFilled(ImVec2(mag_x, cy), ImVec2(mag_x + mag_w, cy + aim_h), col_panel, 8.0f);
+                dl->AddRect(ImVec2(mag_x, cy), ImVec2(mag_x + mag_w, cy + aim_h), col_border, 8.0f);
+                dl->AddText(ImVec2(mag_x + 10, cy + 6), col_dim, "MAGNET:");
+                dl->AddText(ImVec2(mag_x + mag_w - 32, cy + 6), col_dim, "OFF");
+
+                cy += aim_h + 12;
             }
-        }
 
-        // ===== CENTER COLUMN: UDP PREVIEW + SPARKLINE (x=240..520) =====
-        {
-            float cx_start = wp.x + col_left_w;
-            float cy_start = body_y + 4;
-            float cw = col_center_w;
-            float spark_total = 60.0f; // height reserved for sparkline
-            float preview_h = body_h - spark_total - 8;
-
-            // --- UDP PREVIEW panel ---
-            bool preview_on = cur_cfg.show_preview;
-            draw_section(cx_start, cy_start, cw, preview_h, "UDP PREVIEW");
-
-            // Toggle button in section header (right side)
+            // --- Status rows ---
             {
-                const float btn_w = 32.0f, btn_h = 14.0f;
-                float bx = cx_start + cw - btn_w - 8;
-                float by = cy_start + 4;
-                ImGui::SetCursorPos(ImVec2(bx - wp.x, by - wp.y));
-                if (ImGui::InvisibleButton("##PreviewToggle", ImVec2(btn_w, btn_h))) {
-                    preview_on = !preview_on;
-                    engine.set_show_preview(preview_on);
-                    config_store.mutate([&](AppConfig& c) { c.show_preview = preview_on; });
+                float row_h = 24.0f;
+                float dot_x = cx + 6;
+                float lbl_x = cx + 22;
+                float val_x = cx + 106;
+                char buf[128];
+
+                // Hz Pipe
+                dl->AddCircleFilled(ImVec2(dot_x, cy + 10), 4.0f,
+                    t.udp_connected ? col_emerald : col_red, 12);
+                std::snprintf(buf, sizeof(buf), "%d Hz Pipe", cur_cfg.target_fps);
+                dl->AddText(ImVec2(lbl_x, cy + 3), col_dim, buf);
+                std::snprintf(buf, sizeof(buf), "RX %.0f / TRK %.0f FPS  |  AGE %.1f ms  |  DROP %llu",
+                    t.rx_fps, t.track_fps, t.frame_age_ms,
+                    static_cast<unsigned long long>(t.drained_drops + t.reassembly_drops));
+                dl->AddText(ImVec2(val_x, cy + 3),
+                    t.udp_connected ? col_emerald : col_red, buf);
+                cy += row_h + 2;
+
+                // Engine
+                dl->AddCircleFilled(ImVec2(dot_x, cy + 10), 4.0f,
+                    t.abcurves_ready ? col_emerald : col_amber, 12);
+                dl->AddText(ImVec2(lbl_x, cy + 3), col_dim, "Engine");
+                float bx = val_x;
+                if (t.abcurves_ready) {
+                    dl->AddRectFilled(ImVec2(bx, cy + 1), ImVec2(bx + 50, cy + 17),
+                        IM_COL32(52, 211, 153, 35), 4.0f);
+                    dl->AddText(ImVec2(bx + 6, cy + 2), col_emerald, "READY");
+                    bx += 56;
+                }
+                std::snprintf(buf, sizeof(buf), "%.2f ms | 1kHz %.2f ms",
+                    t.avg_total_ms, t.tick_1khz_ms);
+                dl->AddText(ImVec2(bx, cy + 3), col_text, buf);
+                cy += row_h + 2;
+
+                // MAKCU
+                dl->AddCircleFilled(ImVec2(dot_x, cy + 10), 4.0f,
+                    t.mouse_connected ? col_emerald : col_red, 12);
+                dl->AddText(ImVec2(lbl_x, cy + 3), col_dim, "MAKCU");
+                dl->AddText(ImVec2(val_x, cy + 3), col_text,
+                    t.mouse_port.empty() ? "---" : t.mouse_port.c_str());
+                cy += row_h + 2;
+
+                // Web HUD
+                dl->AddCircleFilled(ImVec2(dot_x, cy + 10), 4.0f, col_emerald, 12);
+                dl->AddText(ImVec2(lbl_x, cy + 3), col_dim, "Web HUD");
+                dl->AddText(ImVec2(val_x, cy + 3), col_text, "http://localhost:8080");
+                cy += row_h + 10;
+            }
+
+            // --- INPUT & HARDWARE SAFETY ---
+            {
+                float sh = 54;
+                draw_section(cx, cy, cw, sh, "INPUT & HARDWARE SAFETY");
+
+                float by = cy + 24;
+                dl->AddText(ImVec2(cx + 10, by + 3), col_dim, "Mouse");
+                float btn_x = cx + 60;
+                static const char* btn_labels[5] = {"L", "R", "M", "M4", "M5"};
+                for (int i = 0; i < 5; ++i) {
+                    float bw = (i < 3) ? 30.0f : 36.0f;
+                    bool pressed = engine.is_mouse_button_pressed(i);
+                    ImU32 bg = pressed ? IM_COL32(52, 211, 153, 200) : col_panel;
+                    ImU32 bd = pressed ? col_emerald : col_border;
+                    ImU32 tx = pressed ? IM_COL32(255, 255, 255, 255) : col_dim;
+                    dl->AddRectFilled(ImVec2(btn_x, by), ImVec2(btn_x + bw, by + 24), bg, 6.0f);
+                    dl->AddRect(ImVec2(btn_x, by), ImVec2(btn_x + bw, by + 24), bd, 6.0f);
+                    ImVec2 ts = ImGui::CalcTextSize(btn_labels[i]);
+                    dl->AddText(ImVec2(btn_x + (bw - ts.x) * 0.5f, by + (24 - ts.y) * 0.5f), tx, btn_labels[i]);
+                    btn_x += bw + 4;
+                }
+                cy += sh + 10;
+            }
+
+            // --- PROFILES ---
+            {
+                float sh = 70;
+                draw_section(cx, cy, cw, sh, "PROFILES");
+
+                // Mode / Hz / FOV info line
+                char info[128];
+                std::snprintf(info, sizeof(info), "%s  |  %d Hz  |  FOV %.1f px  [Arrows]",
+                    cur_cfg.mode.c_str(), cur_cfg.target_fps, static_cast<double>(cur_cfg.fovsize));
+                ImVec2 its = ImGui::CalcTextSize(info);
+                dl->AddText(ImVec2(cx + cw - its.x - 10, cy + 5), col_dim, info);
+
+                // Profile chips
+                float chip_x = cx + 10;
+                float chip_y = cy + 28;
+                profiles = config_store.list_profiles();
+                std::string active_prof = config_store.active_profile();
+                for (size_t i = 0; i < profiles.size() && i < 6; ++i) {
+                    bool sel = (profiles[i] == active_prof);
+                    ImVec2 ts = ImGui::CalcTextSize(profiles[i].c_str());
+                    float pw = ts.x + 20;
+
+                    ImU32 pbg = sel ? col_emerald : IM_COL32(0, 0, 0, 0);
+                    ImU32 pbd = sel ? col_emerald : col_border;
+                    ImU32 ptx = sel ? IM_COL32(255, 255, 255, 255) : col_dim;
+                    dl->AddRectFilled(ImVec2(chip_x, chip_y), ImVec2(chip_x + pw, chip_y + 26), pbg, 6.0f);
+                    dl->AddRect(ImVec2(chip_x, chip_y), ImVec2(chip_x + pw, chip_y + 26), pbd, 6.0f);
+                    dl->AddText(ImVec2(chip_x + 10, chip_y + 6), ptx, profiles[i].c_str());
+
+                    char cid[32];
+                    std::snprintf(cid, sizeof(cid), "##prof_%d", static_cast<int>(i));
+                    ImGui::SetCursorPos(ImVec2(chip_x - wp.x, chip_y - wp.y));
+                    if (ImGui::InvisibleButton(cid, ImVec2(pw, 26))) {
+                        if (config_store.load_profile_overlay(profiles[i])) {
+                            web_server.notify_config_updated();
+                        }
+                    }
+                    chip_x += pw + 6;
+                }
+            }
+
+        } else {
+            // ===== PREVIEW TAB =====
+
+            // Info bar
+            {
+                std::string ap = config_store.active_profile();
+                char info[256];
+                std::snprintf(info, sizeof(info),
+                    "[%s]  UDP %.0f FPS  |  TRK %.0f FPS  |  Det %.2f ms  |  Age %.1f ms  |  Drop %llu",
+                    ap.c_str(), t.rx_fps, t.track_fps, t.detect_ms, t.frame_age_ms,
+                    static_cast<unsigned long long>(t.drained_drops + t.reassembly_drops));
+                dl->AddText(ImVec2(cx, cy), col_dim, info);
+                cy += 18;
+            }
+
+            // PREVIEW toggle badge (clickable)
+            {
+                bool preview_on = cur_cfg.show_preview;
+                const char* tgl = preview_on ? "PREVIEW: ON" : "PREVIEW: OFF";
+                ImVec2 ts = ImGui::CalcTextSize(tgl);
+                float bw = ts.x + 16;
+                ImU32 bg = preview_on ? IM_COL32(52, 211, 153, 50) : IM_COL32(248, 113, 113, 50);
+                ImU32 tx = preview_on ? col_emerald : col_red;
+                dl->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + bw, cy + 20), bg, 4.0f);
+                dl->AddText(ImVec2(cx + 8, cy + 3), tx, tgl);
+                ImGui::SetCursorPos(ImVec2(cx - wp.x, cy - wp.y));
+                if (ImGui::InvisibleButton("##PrevToggle", ImVec2(bw, 20))) {
+                    bool nv = !preview_on;
+                    config_store.mutate([nv](AppConfig& c) { c.show_preview = nv; });
                     config_store.save(config_store.loaded_path());
                     web_server.notify_config_updated();
+                    engine.set_show_preview(nv);
                 }
-                ImU32 btn_bg = preview_on ? IM_COL32(16, 185, 129, 200) : IM_COL32(220, 38, 38, 160);
-                bool hovered = ImGui::IsItemHovered();
-                if (hovered) btn_bg = preview_on ? IM_COL32(16, 185, 129, 255) : IM_COL32(220, 38, 38, 220);
-                dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), btn_bg, 3.0f);
-                const char* lbl = preview_on ? "ON" : "OFF";
-                ImVec2 ts = ImGui::CalcTextSize(lbl);
-                dl->AddText(ImVec2(bx + (btn_w - ts.x) * 0.5f, by + (btn_h - ts.y) * 0.5f),
-                            IM_COL32(255, 255, 255, 255), lbl);
+                if (ImGui::IsItemHovered())
+                    dl->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + bw, cy + 20),
+                        IM_COL32(255, 255, 255, 15), 4.0f);
+                cy += 28;
             }
 
+            // Preview image
             {
-                float py = cy_start + 24;
-                float px = cx_start + 12;
-                float avail_w = cw - 24;
-                char buf[64];
+                bool preview_on = cur_cfg.show_preview;
+                float avail_h = body_h - (cy - body_y) - 10;
 
                 if (!preview_on) {
-                    dl->AddText(ImVec2(px, py), col_dim, "Preview disabled");
-                    py += 16;
-                    dl->AddText(ImVec2(px, py), IM_COL32(228, 228, 231, 60), "Reduces UDP load");
+                    dl->AddText(ImVec2(cx, cy), col_dim, "Preview disabled (enable in Web Config)");
                 } else if (t.udp_connected) {
-                    // Fetch latest preview frame from engine
                     PreviewFrameRgba pf;
                     if (engine.copy_preview_if_newer(preview_seq, pf)) {
                         preview_seq = pf.seq;
                         preview_tex.update(pf);
                     }
-
-                    // Render preview image if available
                     if (preview_tex.srv && preview_tex.width > 0) {
                         float img_w = static_cast<float>(preview_tex.width);
                         float img_h = static_cast<float>(preview_tex.height);
-                        float max_img_h = preview_h - 80;
-                        float scale = std::min(avail_w / img_w, max_img_h / img_h);
+                        float scale = std::min(cw / img_w, avail_h / img_h);
                         if (scale > 0.0f) {
-                            float draw_w = img_w * scale;
-                            float draw_h = img_h * scale;
-                            float img_x = cx_start + (cw - draw_w) * 0.5f;
-                            ImGui::SetCursorPos(ImVec2(img_x - wp.x, py - wp.y));
-                            ImGui::Image((ImTextureID)(uintptr_t)preview_tex.srv, ImVec2(draw_w, draw_h));
-                            py += draw_h + 4;
+                            float dw = img_w * scale;
+                            float dh = img_h * scale;
+                            float img_x = cx + (cw - dw) * 0.5f;
+                            ImGui::SetCursorPos(ImVec2(img_x - wp.x, cy - wp.y));
+                            ImGui::Image((ImTextureID)(uintptr_t)preview_tex.srv, ImVec2(dw, dh));
                         }
                     }
-
-                    // Compact info below image
-                    dl->AddCircleFilled(ImVec2(px + 5, py + 6), 3.0f, col_emerald, 12);
-                    std::snprintf(buf, sizeof(buf), "%dx%d  %.0ffps  %d tgt",
-                                  t.frame_width, t.frame_height, t.rx_fps, t.target_count);
-                    dl->AddText(ImVec2(px + 14, py), col_dim, buf);
                 } else {
                     float pulse = 0.5f + 0.5f * sinf(static_cast<float>(ImGui::GetTime()) * 2.0f);
                     int alpha = static_cast<int>(80 + 175 * pulse);
-                    dl->AddCircleFilled(ImVec2(px + 5, py + 6), 3.0f, IM_COL32(245, 158, 11, alpha), 12);
-                    dl->AddText(ImVec2(px + 16, py), IM_COL32(245, 158, 11, alpha), "Waiting for connection...");
-                    py += 20;
+                    dl->AddCircleFilled(ImVec2(cx + 5, cy + 6), 3.0f, IM_COL32(245, 158, 11, alpha), 12);
+                    dl->AddText(ImVec2(cx + 16, cy), IM_COL32(245, 158, 11, alpha),
+                        "Waiting for connection...");
+                    cy += 20;
                     if (!t.udp_endpoint.empty()) {
-                        dl->AddText(ImVec2(px, py), col_dim, "Endpoint:");
-                        dl->AddText(ImVec2(px + 70, py), col_dim, t.udp_endpoint.c_str());
+                        dl->AddText(ImVec2(cx, cy), col_dim, "Endpoint:");
+                        dl->AddText(ImVec2(cx + 70, cy), col_dim, t.udp_endpoint.c_str());
                     }
                 }
             }
-
-            // --- Sparkline: pipeline latency ---
-            static float lag_history[50] = {};
-            static int lag_idx = 0;
-            lag_history[lag_idx] = static_cast<float>(t.effective_lag_ms);
-            lag_idx = (lag_idx + 1) % 50;
-
-            float spark_y = cy_start + preview_h + 4;
-            float spark_h = spark_total - 4;
-
-            dl->AddRectFilled(ImVec2(cx_start, spark_y), ImVec2(cx_start + cw, spark_y + spark_h),
-                              IM_COL32(8, 10, 14, 255), 6.0f);
-            dl->AddText(ImVec2(cx_start + 4, spark_y + 2), col_dim, "PIPELINE LATENCY");
-
-            float max_lag = 1.0f;
-            for (int i = 0; i < 50; ++i)
-                if (lag_history[i] > max_lag) max_lag = lag_history[i];
-
-            float bar_total_w = cw - 8;
-            float bar_w = bar_total_w / 50.0f;
-            float spark_draw_y = spark_y + 14;
-            float spark_draw_h = spark_h - 18;
-            for (int i = 0; i < 50; ++i) {
-                int idx = (lag_idx + i) % 50;
-                float ratio = lag_history[idx] / max_lag;
-                float bh = spark_draw_h * ratio;
-                float bx = cx_start + 4 + i * bar_w;
-                int alpha = 100 + static_cast<int>(155 * ratio);
-                dl->AddRectFilled(ImVec2(bx, spark_draw_y + spark_draw_h - bh),
-                                  ImVec2(bx + bar_w - 1, spark_draw_y + spark_draw_h),
-                                  IM_COL32(16, 185, 129, alpha), 2.0f, ImDrawFlags_RoundCornersTop);
-            }
-        }
-
-        // ===== RIGHT COLUMN: METRICS (x=520..720) =====
-        {
-            float rx = wp.x + col_left_w + col_center_w + 4;
-            float ry = body_y + 4;
-            float rw = col_right_w - 10;
-            char buf[64];
-
-            // --- Card 1: Performance ---
-            {
-                float ch = 68;
-                draw_section(rx, ry, rw, ch, "PERFORMANCE");
-
-                std::snprintf(buf, sizeof(buf), "%.1f", t.rx_fps);
-                dl->AddText(ImVec2(rx + 8, ry + 20), col_text, "FPS:");
-                dl->AddText(ImVec2(rx + 50, ry + 20), col_emerald, buf);
-
-                std::snprintf(buf, sizeof(buf), "%.1f", t.track_fps);
-                dl->AddText(ImVec2(rx + 110, ry + 20), col_dim, "Trk:");
-                dl->AddText(ImVec2(rx + 140, ry + 20), col_text, buf);
-
-                std::snprintf(buf, sizeof(buf), "%llu", static_cast<unsigned long long>(t.drained_drops + t.reassembly_drops));
-                dl->AddText(ImVec2(rx + 8, ry + 36), col_dim, "Drops:");
-                dl->AddText(ImVec2(rx + 60, ry + 36), (t.drained_drops + t.reassembly_drops) > 0 ? col_amber : col_text, buf);
-
-                std::snprintf(buf, sizeof(buf), "%d", t.target_count);
-                dl->AddText(ImVec2(rx + 8, ry + 50), col_dim, "Targets:");
-                dl->AddText(ImVec2(rx + 70, ry + 50), t.target_count > 0 ? col_emerald : col_dim, buf);
-
-                ry += ch + 6;
-            }
-
-            // --- Card 2: Pipeline ---
-            {
-                float ch = t.profiling_enabled ? 136 : 108;
-                draw_section(rx, ry, rw, ch, "PIPELINE");
-
-                // "F" toggle badge
-                {
-                    const char* plbl = t.profiling_enabled ? "AVG" : "NOW";
-                    ImVec2 pts = ImGui::CalcTextSize(plbl);
-                    ImU32 pbg = t.profiling_enabled ? IM_COL32(16, 185, 129, 30) : IM_COL32(228, 228, 231, 15);
-                    ImU32 pfg = t.profiling_enabled ? col_emerald_dim : col_dim;
-                    dl->AddRectFilled(ImVec2(rx + rw - pts.x - 18, ry + 4), ImVec2(rx + rw - 4, ry + 18), pbg, 8.0f);
-                    dl->AddText(ImVec2(rx + rw - pts.x - 11, ry + 5), pfg, plbl);
-                }
-
-                if (t.profiling_enabled) {
-                    auto pipe_row = [&](float y, const char* label, double now_ms, double avg_ms) {
-                        char v[32];
-                        std::snprintf(v, sizeof(v), "%.2f  avg %.2f", now_ms, avg_ms);
-                        dl->AddText(ImVec2(rx + 8, y), col_dim, label);
-                        dl->AddText(ImVec2(rx + 60, y), col_text, v);
-                    };
-                    pipe_row(ry + 20, "Dec:", t.decode_ms, t.avg_decode_ms);
-                    pipe_row(ry + 34, "Det:", t.detect_ms, t.avg_detect_ms);
-                    pipe_row(ry + 48, "Aim:", t.aim_ms, t.avg_aim_ms);
-
-                    char total_buf[48];
-                    std::snprintf(total_buf, sizeof(total_buf), "avg %.2f  max %.1f",
-                                  t.avg_total_ms, t.max_total_ms);
-                    dl->AddText(ImVec2(rx + 8, ry + 64), col_emerald_dim, "Total:");
-                    dl->AddText(ImVec2(rx + 60, ry + 64), col_emerald, total_buf);
-
-                    auto pipe_row2 = [&](float y, const char* label, double val_ms) {
-                        char v[16];
-                        std::snprintf(v, sizeof(v), "%.2fms", val_ms);
-                        dl->AddText(ImVec2(rx + 8, y), col_dim, label);
-                        dl->AddText(ImVec2(rx + 60, y), col_text, v);
-                    };
-                    pipe_row2(ry + 82, "FrmAge:", t.frame_age_ms);
-                    pipe_row2(ry + 96, "EffLag:", t.effective_lag_ms);
-                    pipe_row2(ry + 110, "1kHz:", t.tick_1khz_ms);
-                } else {
-                    auto pipe_row = [&](float y, const char* label, double val_ms) {
-                        char v[16];
-                        std::snprintf(v, sizeof(v), "%.2fms", val_ms);
-                        dl->AddText(ImVec2(rx + 8, y), col_dim, label);
-                        dl->AddText(ImVec2(rx + 80, y), col_text, v);
-                    };
-                    pipe_row(ry + 20, "Decode:", t.decode_ms);
-                    pipe_row(ry + 34, "Detect:", t.detect_ms);
-                    pipe_row(ry + 48, "Aim:", t.aim_ms);
-                    pipe_row(ry + 62, "FrmAge:", t.frame_age_ms);
-                    pipe_row(ry + 76, "EffLag:", t.effective_lag_ms);
-                    pipe_row(ry + 90, "1kHz:", t.tick_1khz_ms);
-                }
-
-                ry += ch + 6;
-            }
-
-            // --- Card 3: Connection ---
-            {
-                float ch = 72;
-                draw_section(rx, ry, rw, ch, "CONNECTION");
-
-                dl->AddText(ImVec2(rx + 8, ry + 20), col_dim, "UDP:");
-                dl->AddText(ImVec2(rx + 50, ry + 20), t.udp_connected ? col_text : col_red,
-                            t.udp_endpoint.empty() ? "---" : t.udp_endpoint.c_str());
-
-                dl->AddText(ImVec2(rx + 8, ry + 34), col_dim, "Serial:");
-                dl->AddText(ImVec2(rx + 60, ry + 34), t.mouse_connected ? col_text : col_red,
-                            t.mouse_port.empty() ? "---" : t.mouse_port.c_str());
-
-                dl->AddText(ImVec2(rx + 8, ry + 48), col_dim, "ABCurves:");
-                dl->AddText(ImVec2(rx + 75, ry + 48), t.abcurves_ready ? col_emerald : col_dim,
-                            t.abcurves_status.empty() ? "---" : t.abcurves_status.c_str());
-
-                ry += ch + 6;
-            }
-
-            // --- Card 4: MAKCU Mouse Buttons ---
-            {
-                float ch = 56;
-                draw_section(rx, ry, rw, ch, "MAKCU BUTTONS");
-
-                static const char* btn_labels[5] = {"L", "R", "M", "S4", "S5"};
-                float btn_w = 32.0f;
-                float btn_h = 28.0f;
-                float gap = 2.0f;
-                float total_w = 5 * btn_w + 4 * gap;
-                float start_x = rx + (rw - total_w) * 0.5f;
-                float by = ry + 22;
-                for (int i = 0; i < 5; ++i) {
-                    float bx = start_x + i * (btn_w + gap);
-                    bool pressed = engine.is_mouse_button_pressed(i);
-                    ImU32 bg = pressed ? IM_COL32(16, 185, 129, 200) : IM_COL32(18, 19, 22, 255);
-                    ImU32 bd = pressed ? col_emerald : IM_COL32(46, 48, 56, 255);
-                    ImU32 tx = pressed ? IM_COL32(240, 253, 250, 255) : IM_COL32(140, 144, 156, 255);
-                    dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), bg, 6.0f);
-                    dl->AddRect(ImVec2(bx, by), ImVec2(bx + btn_w, by + btn_h), bd, 6.0f);
-                    ImVec2 ts = ImGui::CalcTextSize(btn_labels[i]);
-                    dl->AddText(ImVec2(bx + (btn_w - ts.x) * 0.5f, by + (btn_h - ts.y) * 0.5f), tx, btn_labels[i]);
-                }
-            }
-        }
-
-        // ===== BOTTOM BAR (y=456..480) =====
-        {
-            float bar_y = wp.y + H - 24;
-            dl->AddLine(ImVec2(wp.x, bar_y), ImVec2(wp.x + W, bar_y), col_border);
-            dl->AddRectFilled(ImVec2(wp.x, bar_y), ImVec2(wp.x + W, wp.y + H), IM_COL32(14, 14, 16, 255));
-
-            // Profile chips
-            profiles = config_store.list_profiles();
-            std::string active_prof = config_store.active_profile();
-            float chip_x = wp.x + 8;
-            for (size_t i = 0; i < profiles.size() && i < 6; ++i) {
-                bool sel = (profiles[i] == active_prof);
-                ImVec2 ts = ImGui::CalcTextSize(profiles[i].c_str());
-                float cw = ts.x + 14;
-                float cy = bar_y + 3;
-
-                ImU32 chip_bg = sel ? IM_COL32(16, 185, 129, 40) : IM_COL32(228, 228, 231, 8);
-                ImU32 chip_bd = sel ? col_emerald_dim : IM_COL32(228, 228, 231, 20);
-                ImU32 chip_tx = sel ? col_emerald : col_dim;
-                dl->AddRectFilled(ImVec2(chip_x, cy), ImVec2(chip_x + cw, cy + 18), chip_bg, 9.0f);
-                dl->AddRect(ImVec2(chip_x, cy), ImVec2(chip_x + cw, cy + 18), chip_bd, 9.0f);
-                dl->AddText(ImVec2(chip_x + 7, cy + 2), chip_tx, profiles[i].c_str());
-
-                // Click region for chip
-                char chip_id[32];
-                std::snprintf(chip_id, sizeof(chip_id), "##chip_%d", static_cast<int>(i));
-                ImGui::SetCursorPos(ImVec2(chip_x - wp.x, cy - wp.y));
-                if (ImGui::InvisibleButton(chip_id, ImVec2(cw, 18))) {
-                    if (config_store.load_profile_overlay(profiles[i])) {
-                        web_server.notify_config_updated();
-                    }
-                }
-
-                chip_x += cw + 4;
-            }
-
-            // Hotkey hints on right
-            const char* hints = "L/R Profile  U/D Mode  P Pin";
-            ImVec2 hts = ImGui::CalcTextSize(hints);
-            dl->AddText(ImVec2(wp.x + W - hts.x - 8, bar_y + 5), IM_COL32(228, 228, 231, 50), hints);
         }
 
         // --- Keyboard handlers ---
@@ -944,7 +708,8 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
             ShowWindow(hwnd, SW_MINIMIZE);
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            done = true;
+            if (MessageBoxA(hwnd, "Quit MousebotCpp?", "Confirm", MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
+                done = true;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_F)) {
             config_store.mutate([](AppConfig& c) { c.profiling_enabled = !c.profiling_enabled; });
@@ -968,7 +733,7 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
         ImGui::End();
 
         ImGui::Render();
-        const float clear_color[4] = {0.055f, 0.055f, 0.063f, 1.0f};
+        const float clear_color[4] = {0.055f, 0.063f, 0.078f, 1.0f};
         g_pd3dDeviceContext->OMSetRenderTargets(1, &g_mainRenderTargetView, nullptr);
         g_pd3dDeviceContext->ClearRenderTargetView(g_mainRenderTargetView, clear_color);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

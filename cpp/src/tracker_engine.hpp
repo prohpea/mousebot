@@ -79,6 +79,11 @@ struct EngineTelemetry {
     double avg_aim_ms = 0.0;
     double avg_total_ms = 0.0;
     double max_total_ms = 0.0;
+
+    // Live target position (px offset from frame center)
+    bool has_target = false;
+    float target_dx = 0.0f;
+    float target_dy = 0.0f;
 };
 
 struct PreviewFrameRgba {

@@ -408,6 +408,22 @@ std::vector<Rect> HsvDetector::filter_false_positive_rects(const std::vector<Rec
             }
         }
 
+        // Scatter filter: count horizontal pixel runs across sampled rows.
+        // Particles/sparkles produce many short disconnected runs; a person outline has 1-2 per row.
+        if (cfg.detection_anti_vfx_enabled && r.w >= 14 && r.h >= 18) {
+            int runs = 0;
+            int sample_step = std::max(1, (ry2 - ry1) / 8);
+            for (int sy = ry1; sy < ry2; sy += sample_step) {
+                bool in_run = false;
+                for (int sx = rx1; sx < rx2; ++sx) {
+                    bool px = raw_mask[sy * img_w + sx] != 0;
+                    if (px && !in_run) { ++runs; in_run = true; }
+                    else if (!px) in_run = false;
+                }
+            }
+            if (runs >= 28) continue;
+        }
+
         kept.push_back(r);
     }
     return kept;
