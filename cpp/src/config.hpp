@@ -71,6 +71,7 @@ struct AppConfig {
     std::string aimbot_activation_type = "toggle"; // toggle, hold_enable, hold_disable
     int selected_mouse_button = 4; // 0=L, 1=R, 2=M, 3=S4, 4=S5
     float fovsize = 16.0f;
+    std::string fov_shape = "circle"; // "circle" or "square"
     bool deadzone_fov_enabled = true;
     float deadzone_fovsize = 2.5f;
     float firing_deadzone_boost = 1.5f;

@@ -17,7 +17,11 @@ void AimController::reset() {
 
 AimStep AimController::compute(float err_x, float err_y, double dt_sec, const AppConfig& cfg) {
     AimStep out{};
-    const float dist = std::hypot(err_x, err_y);
+    // Same metric the detector used for dist_to_center, so a square FOV holds the
+    // aim at the same boundary the target selection already accepted it inside.
+    const float dist = (cfg.fov_shape == "square")
+                           ? std::max(std::abs(err_x), std::abs(err_y))
+                           : std::hypot(err_x, err_y);
 
     // Outside FOV or inside deadzone -> reset PID integral and hold steady
     if (dist > cfg.fovsize || (cfg.deadzone_fov_enabled && dist <= cfg.deadzone_fovsize)) {

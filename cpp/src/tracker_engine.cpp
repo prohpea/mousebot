@@ -332,10 +332,16 @@ void TrackerEngine::update_preview(const BgrFrame& frame, const DetectionResult&
     // Draw crosshair center
     draw_cross_rgba(rgba.data(), w, h, w / 2, h / 2, 4, 255, 255, 255);
 
-    // Draw FOV circle
+    // Draw the FOV in the shape that is actually being tested against
     int fov_r = static_cast<int>(std::lround(cfg.fovsize));
     if (fov_r > 2) {
-        draw_circle_rgba(rgba.data(), w, h, w / 2, h / 2, fov_r, 0, 255, 255);
+        if (cfg.fov_shape == "square") {
+            draw_rect_rgba(rgba.data(), w, h,
+                           Rect{w / 2 - fov_r, h / 2 - fov_r, fov_r * 2, fov_r * 2},
+                           0, 255, 255);
+        } else {
+            draw_circle_rgba(rgba.data(), w, h, w / 2, h / 2, fov_r, 0, 255, 255);
+        }
     }
 
     // Draw targets & estimated heads

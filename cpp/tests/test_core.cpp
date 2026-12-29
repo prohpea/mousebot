@@ -669,6 +669,9 @@ void test_clamp_config_string_enums() {
     // detection_morph_mode -> "legacy"
     { AppConfig c; c.detection_morph_mode = "INVALID_VALUE"; ConfigStore::clamp_config(c); assert(c.detection_morph_mode == "legacy"); }
     { AppConfig c; c.detection_morph_mode = "stable"; ConfigStore::clamp_config(c); assert(c.detection_morph_mode == "stable"); }
+    // fov_shape -> "circle"
+    { AppConfig c; c.fov_shape = "INVALID_VALUE"; ConfigStore::clamp_config(c); assert(c.fov_shape == "circle"); }
+    { AppConfig c; c.fov_shape = "square"; ConfigStore::clamp_config(c); assert(c.fov_shape == "square"); }
     // color -> "custom"
     { AppConfig c; c.color = "INVALID_VALUE"; ConfigStore::clamp_config(c); assert(c.color == "custom"); }
     { AppConfig c; c.color = "purple"; ConfigStore::clamp_config(c); assert(c.color == "purple"); }
@@ -813,6 +816,66 @@ void test_head_aim_distance_invariance() {
 
     std::cout << "[PASS] test_head_aim_distance_invariance (fraction=" << lo
               << ", slider delta=" << (at_high - at_low) << ")\n";
+}
+
+void test_square_fov_uses_chebyshev_distance() {
+    // dist_to_center is what the FOV gate, the proximity score and the lock priority
+    // all read, so the shape lives in that one measurement. A target off the crosshair
+    // diagonally sits further away under hypot than under max(|dx|,|dy|): that gap is
+    // the difference between a round FOV and the box the preview draws.
+    const int W = 420, H = 420;
+    const int bw = 28, bh = 62;
+    // Off-centre on both axes, so the two metrics cannot agree.
+    const int ox = W / 2 + 60, oy = H / 2 + 50;
+
+    std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 25);
+    for (int y = oy; y < oy + bh; ++y) {
+        for (int x = ox; x < ox + bw; ++x) {
+            bool border = (x < ox + 2 || x >= ox + bw - 2 ||
+                           y < oy + 2 || y >= oy + bh - 2);
+            if (!border) continue;
+            size_t o = (static_cast<size_t>(y) * W + x) * 3;
+            bgr[o] = 255; bgr[o + 1] = 20; bgr[o + 2] = 200;
+        }
+    }
+
+    float dist[2] = {0.0f, 0.0f};
+    const char* shapes[2] = {"circle", "square"};
+    for (int i = 0; i < 2; ++i) {
+        AppConfig cfg;
+        cfg.color = "purple";
+        cfg.fovsize = 300.0f;          // wide enough that the ROI holds the whole frame
+        cfg.fov_shape = shapes[i];
+        cfg.aim_offset_x = 0.0f;
+        cfg.aim_offset_y = 0.0f;
+
+        HsvDetector det;
+        det.reset_temporal_state();
+        DetectionResult res = det.detect(bgr.data(), W, H, cfg, false, 0.0f, 0.0f, true);
+        assert(!res.targets.empty());
+
+        const DetectedTarget& tg = res.targets[0];
+        const double dx = std::abs(static_cast<double>(tg.head_x) - W * 0.5);
+        const double dy = std::abs(static_cast<double>(tg.head_y) - H * 0.5);
+        const double want = (i == 0) ? std::hypot(dx, dy) : std::max(dx, dy);
+        if (std::abs(static_cast<double>(tg.dist_to_center) - want) > 0.01) {
+            std::cerr << "[FAIL] fov_shape '" << shapes[i] << "': dist_to_center "
+                      << tg.dist_to_center << ", expected " << want << "\n";
+            std::exit(1);
+        }
+        dist[i] = tg.dist_to_center;
+    }
+
+    // Diagonally placed, so the square metric must read strictly nearer. Equal values
+    // would mean the shape never reached the measurement.
+    if (!(dist[1] < dist[0] - 0.5f)) {
+        std::cerr << "[FAIL] square fov_shape did not shorten the distance: circle="
+                  << dist[0] << " square=" << dist[1] << "\n";
+        std::exit(1);
+    }
+
+    std::cout << "[PASS] test_square_fov_uses_chebyshev_distance (circle=" << dist[0]
+              << " square=" << dist[1] << ")\n";
 }
 
 void test_head_aim_x_is_centred() {
@@ -1204,6 +1267,7 @@ int main() {
     test_head_aim_distance_invariance();
     test_stable_morph_keeps_thin_far_target();
     test_head_aim_x_is_centred();
+    test_square_fov_uses_chebyshev_distance();
     test_tactical_precision_web_hud_contract();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";

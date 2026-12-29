@@ -99,6 +99,7 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "aimbot_activation_type", c.aimbot_activation_type);
     read_opt(j, "selected_mouse_button", c.selected_mouse_button);
     read_opt(j, "fovsize", c.fovsize);
+    read_opt(j, "fov_shape", c.fov_shape);
     read_opt(j, "deadzone_fov_enabled", c.deadzone_fov_enabled);
     read_opt(j, "deadzone_fovsize", c.deadzone_fovsize);
     read_opt(j, "firing_deadzone_boost", c.firing_deadzone_boost);
@@ -352,6 +353,7 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["aimbot_activation_type"] = c.aimbot_activation_type;
     j["selected_mouse_button"] = c.selected_mouse_button;
     j["fovsize"] = c.fovsize;
+    j["fov_shape"] = c.fov_shape;
     j["deadzone_fov_enabled"] = c.deadzone_fov_enabled;
     j["deadzone_fovsize"] = c.deadzone_fovsize;
     j["firing_deadzone_boost"] = c.firing_deadzone_boost;
@@ -488,6 +490,9 @@ void ConfigStore::clamp_config(AppConfig& c) {
     }
     if (c.detection_morph_mode != "legacy" && c.detection_morph_mode != "stable") {
         c.detection_morph_mode = "legacy";
+    }
+    if (c.fov_shape != "circle" && c.fov_shape != "square") {
+        c.fov_shape = "circle";
     }
     if (c.color != "purple" && c.color != "yellow" && c.color != "red" && c.color != "custom") {
         c.color = "custom";

@@ -250,6 +250,9 @@ const char* kHudPart3HeaderAndTab1 = R"HUD(<body>
           <button data-v="nearest" onclick="setSeg('aim_type','nearest')">Nearest</button>
         </div>
       </div>
+      <div class="row"><label>FOV Shape</label>
+        <div class="seg" id="segFovShape"><button data-v="circle" onclick="setSeg('fov_shape','circle')">Circle</button><button data-v="square" onclick="setSeg('fov_shape','square')">Square</button></div>
+      </div>
       <div class="srow"><div class="srow-top"><label>FOV Radius</label><span class="val" id="o_fovsize">16.0 px</span></div><input id="fovsize" type="range" min="2" max="320" step="0.5" oninput="onSlider('fovsize',+this.value,' px')"/></div>
       <div class="row"><label>Inner Deadzone</label><label class="sw"><input id="deadzone_fov_enabled" type="checkbox" onchange="onField('deadzone_fov_enabled',this.checked)"/><span></span></label></div>
       <div class="srow"><div class="srow-top"><label>Deadzone Radius</label><span class="val" id="o_deadzone_fovsize">2.5 px</span></div><input id="deadzone_fovsize" type="range" min="0" max="25" step="0.25" oninput="onSlider('deadzone_fovsize',+this.value,' px')"/></div>
@@ -653,6 +656,7 @@ function renderSegs(){
   mark('segMode',c.mode||'ABCurves');
   mark('segComm',c.abcurves_commitment_ms||16);
   mark('segMorph',c.detection_morph_mode||'legacy');
+  mark('segFovShape',c.fov_shape||'circle');
   mark('segAimType',c.aim_type||'head');
   mark('segTrigAct',c.trigger_activation_type||'hold_enable');
 }
@@ -1013,6 +1017,7 @@ nlohmann::json LocalWebServer::build_config_json_obj() const {
         {"aimbot_activation_type", c.aimbot_activation_type},
         {"selected_mouse_button", c.selected_mouse_button},
         {"fovsize", c.fovsize},
+        {"fov_shape", c.fov_shape},
         {"deadzone_fov_enabled", c.deadzone_fov_enabled},
         {"deadzone_fovsize", c.deadzone_fovsize},
         {"firing_deadzone_boost", c.firing_deadzone_boost},
@@ -1189,6 +1194,7 @@ bool LocalWebServer::apply_config_json(const std::string& body) {
             get_str("aimbot_activation_type", c.aimbot_activation_type);
             get_int("selected_mouse_button", c.selected_mouse_button);
             get_flt("fovsize", c.fovsize);
+            get_str("fov_shape", c.fov_shape);
             get_bool("deadzone_fov_enabled", c.deadzone_fov_enabled);
             get_flt("deadzone_fovsize", c.deadzone_fovsize);
             get_flt("firing_deadzone_boost", c.firing_deadzone_boost);
