@@ -63,9 +63,7 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "custom_hsv_max_v", c.custom_hsv_max_v);
 
     read_opt(j, "detection_morph_mode", c.detection_morph_mode);
-    read_opt(j, "detection_open_kernel", c.detection_open_kernel);
     read_opt(j, "detection_close_kernel", c.detection_close_kernel);
-    read_opt(j, "detection_mask_blur", c.detection_mask_blur);
     read_opt(j, "detection_legacy_kernel_h", c.detection_legacy_kernel_h);
     read_opt(j, "detection_legacy_dilate_iterations", c.detection_legacy_dilate_iterations);
     read_opt(j, "detection_min_width", c.detection_min_width);
@@ -312,11 +310,15 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["custom_hsv_max_v"] = c.custom_hsv_max_v;
 
     j["detection_morph_mode"] = c.detection_morph_mode;
-    j["detection_open_kernel"] = c.detection_open_kernel;
     j["detection_close_kernel"] = c.detection_close_kernel;
-    j["detection_mask_blur"] = c.detection_mask_blur;
     j["detection_legacy_kernel_h"] = c.detection_legacy_kernel_h;
     j["detection_legacy_dilate_iterations"] = c.detection_legacy_dilate_iterations;
+    // Dropped along with the OPEN and median-blur stages of stable morph: both erased a
+    // 1-2 px enemy outline outright, so neither knob has anything left to control.
+    // save() merges into the file it is handed, so without these they would sit in
+    // config.json for good, looking like settings that still do something.
+    j.erase("detection_open_kernel");
+    j.erase("detection_mask_blur");
     j["detection_min_width"] = c.detection_min_width;
     j["detection_min_height"] = c.detection_min_height;
     j["detection_min_bbox_area"] = c.detection_min_bbox_area;
@@ -590,9 +592,7 @@ void ConfigStore::clamp_config(AppConfig& c) {
     c.trigger_cooldown_max_ms = std::clamp(c.trigger_cooldown_max_ms, 0.0f, 5000.0f);
     if (c.trigger_cooldown_min_ms > c.trigger_cooldown_max_ms) std::swap(c.trigger_cooldown_min_ms, c.trigger_cooldown_max_ms);
 
-    c.detection_open_kernel = clamp_int(c.detection_open_kernel, 1, 31);
     c.detection_close_kernel = clamp_int(c.detection_close_kernel, 1, 31);
-    c.detection_mask_blur = clamp_int(c.detection_mask_blur, 1, 31);
     c.detection_legacy_kernel_h = clamp_int(c.detection_legacy_kernel_h, 1, 31);
     c.detection_legacy_dilate_iterations = clamp_int(c.detection_legacy_dilate_iterations, 1, 10);
     c.detection_min_width = clamp_int(c.detection_min_width, 1, 500);

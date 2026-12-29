@@ -710,9 +710,9 @@ void test_clamp_config_numeric_boundaries() {
     // pid_kp [0.0, 50.0]
     { AppConfig c; c.pid_kp = -5.0f; ConfigStore::clamp_config(c); assert(c.pid_kp == 0.0f); }
     { AppConfig c; c.pid_kp = 100.0f; ConfigStore::clamp_config(c); assert(c.pid_kp == 50.0f); }
-    // detection_open_kernel [1, 31]
-    { AppConfig c; c.detection_open_kernel = 0; ConfigStore::clamp_config(c); assert(c.detection_open_kernel == 1); }
-    { AppConfig c; c.detection_open_kernel = 100; ConfigStore::clamp_config(c); assert(c.detection_open_kernel == 31); }
+    // detection_close_kernel [1, 31]
+    { AppConfig c; c.detection_close_kernel = 0; ConfigStore::clamp_config(c); assert(c.detection_close_kernel == 1); }
+    { AppConfig c; c.detection_close_kernel = 100; ConfigStore::clamp_config(c); assert(c.detection_close_kernel == 31); }
     // HSV min/max swap: set min_h=170, max_h=10 -> after clamp, min_h <= max_h
     { AppConfig c; c.custom_hsv_min_h = 170; c.custom_hsv_max_h = 10; ConfigStore::clamp_config(c); assert(c.custom_hsv_min_h <= c.custom_hsv_max_h); }
 

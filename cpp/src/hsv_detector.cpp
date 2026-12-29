@@ -241,22 +241,6 @@ void HsvDetector::dilate_rect(const uint8_t* src, uint8_t* dst, int w, int h, in
     }
 }
 
-void HsvDetector::median_blur_3x3(const uint8_t* src, uint8_t* dst, int w, int h) {
-    for (int y = 0; y < h; ++y) {
-        int y0 = std::max(0, y - 1);
-        int y2 = std::min(h - 1, y + 1);
-        for (int x = 0; x < w; ++x) {
-            int x0 = std::max(0, x - 1);
-            int x2 = std::min(w - 1, x + 1);
-            int cnt = 0;
-            cnt += (src[y0 * w + x0] != 0) + (src[y0 * w + x] != 0) + (src[y0 * w + x2] != 0);
-            cnt += (src[y * w + x0] != 0) + (src[y * w + x] != 0) + (src[y * w + x2] != 0);
-            cnt += (src[y2 * w + x0] != 0) + (src[y2 * w + x] != 0) + (src[y2 * w + x2] != 0);
-            dst[y * w + x] = (cnt >= 5) ? 255 : 0;
-        }
-    }
-}
-
 bool HsvDetector::boxes_overlap(const Rect& a, const Rect& b) {
     return (a.x < b.x + b.w && a.x + a.w > b.x) &&
            (a.y < b.y + b.h && a.y + a.h > b.y);

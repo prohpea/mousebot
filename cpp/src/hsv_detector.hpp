@@ -91,7 +91,6 @@ private:
 
     void erode_rect(const uint8_t* src, uint8_t* dst, int w, int h, int kw, int kh);
     void dilate_rect(const uint8_t* src, uint8_t* dst, int w, int h, int kw, int kh);
-    void median_blur_3x3(const uint8_t* src, uint8_t* dst, int w, int h);
 
     std::vector<Rect> split_wide_multi_target_rects(const std::vector<Rect>& rects,
                                                     const uint8_t* raw_mask,

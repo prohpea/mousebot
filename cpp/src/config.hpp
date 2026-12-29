@@ -34,9 +34,7 @@ struct AppConfig {
     int custom_hsv_max_v = 255;
 
     std::string detection_morph_mode = "legacy"; // "stable" or "legacy"
-    int detection_open_kernel = 3;
     int detection_close_kernel = 5;
-    int detection_mask_blur = 3;
     int detection_legacy_kernel_h = 9;
     int detection_legacy_dilate_iterations = 1;
     int detection_min_width = 6;
