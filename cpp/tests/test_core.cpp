@@ -815,6 +815,77 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_stable_morph_keeps_thin_far_target() {
+    // The enemy outline is a 1-2 px line, and 3x3 OPEN erosion deletes any line that
+    // thin: no pixel on it has all eight neighbours set. The detector used to recover
+    // from that only when the mask came out completely empty, which a single target
+    // satisfies but two never do -- a near target holds the mask non-empty, so a thin
+    // far target was erased with nothing to put it back. Measured before the fix: with
+    // open_kernel == 3 the far target vanished at every height from 14 to 40 px.
+    const int W = 640, H = 420;
+
+    auto paint_outline = [&](std::vector<uint8_t>& bgr, int ox, int oy, int bw, int bh, int thick) {
+        for (int y = oy; y < oy + bh; ++y) {
+            for (int x = ox; x < ox + bw; ++x) {
+                bool border = (x < ox + thick || x >= ox + bw - thick ||
+                               y < oy + thick || y >= oy + bh - thick);
+                if (!border) continue;
+                size_t o = (static_cast<size_t>(y) * W + x) * 3;
+                bgr[o] = 255; bgr[o + 1] = 20; bgr[o + 2] = 200;
+            }
+        }
+    };
+    auto paint_blob = [&](std::vector<uint8_t>& bgr, int ox, int oy, int s) {
+        for (int y = oy; y < oy + s; ++y) {
+            for (int x = ox; x < ox + s; ++x) {
+                size_t o = (static_cast<size_t>(y) * W + x) * 3;
+                bgr[o] = 255; bgr[o + 1] = 20; bgr[o + 2] = 200;
+            }
+        }
+    };
+
+    std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 25);
+    paint_outline(bgr, 90, H / 2 - 60, 54, 120, 3);   // near enemy, thick enough to survive OPEN
+    paint_outline(bgr, 460, H / 2 - 12, 11, 24, 2);   // far enemy, the one that used to disappear
+    // Speckle the frame so this also pins the noise rejection the fix leans on: the
+    // component area and size gates downstream reject these, OPEN was never needed for it.
+    paint_blob(bgr, 300, 70, 6);
+    paint_blob(bgr, 180, 330, 6);
+    paint_blob(bgr, 560, 300, 6);
+
+    for (const char* mode : {"stable", "legacy"}) {
+        AppConfig cfg;
+        cfg.color = "purple";
+        cfg.fovsize = 400.0f;
+        cfg.detection_morph_mode = mode;
+
+        HsvDetector det;
+        det.reset_temporal_state();
+        DetectionResult res = det.detect(bgr.data(), W, H, cfg, false, 0.0f, 0.0f, true);
+
+        bool saw_near = false, saw_far = false;
+        for (const auto& t : res.targets) {
+            const int cx = res.roi_x0 + t.bbox.x + t.bbox.w / 2;
+            if (cx < W / 2) saw_near = true;
+            else saw_far = true;
+        }
+        if (!saw_far) {
+            std::cerr << "[FAIL] morph mode '" << mode << "' lost the thin far target ("
+                      << res.targets.size() << " target(s) found)\n";
+            std::exit(1);
+        }
+        assert(saw_near);
+        // Exactly the two silhouettes: the three 6 px specks must not become targets.
+        if (res.targets.size() != 2) {
+            std::cerr << "[FAIL] morph mode '" << mode << "' reported " << res.targets.size()
+                      << " targets, expected 2 (noise specks leaked through)\n";
+            std::exit(1);
+        }
+    }
+
+    std::cout << "[PASS] test_stable_morph_keeps_thin_far_target\n";
+}
+
 void test_profile_overlay_save_stays_lean() {
     const std::string lean_path = "_test_overlay.json";
     const std::string fresh_path = "_test_overlay_fresh.json";
@@ -1012,6 +1083,7 @@ int main() {
     test_profile_smoothing_ladder();
     test_profile_overlay_save_stays_lean();
     test_head_aim_distance_invariance();
+    test_stable_morph_keeps_thin_far_target();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;

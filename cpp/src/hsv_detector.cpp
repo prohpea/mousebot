@@ -925,44 +925,27 @@ DetectionResult HsvDetector::detect(const uint8_t* bgr, int full_w, int full_h, 
 
     // 3. Morphology (stable or legacy)
     if (cfg.detection_morph_mode == "stable") {
-        int ok = std::clamp(cfg.detection_open_kernel, 1, 9);
         int ck = std::clamp(cfg.detection_close_kernel, 1, 13);
-        int bk = std::clamp(cfg.detection_mask_blur, 1, 7);
-        if (ok % 2 == 0) ++ok;
         if (ck % 2 == 0) ++ck;
-        if (bk % 2 == 0) ++bk;
 
-        erode_rect(res.raw_mask.data(), tmp2_.data(), width, height, ok, ok);
-        dilate_rect(tmp2_.data(), res.mask.data(), width, height, ok, ok);
-        dilate_rect(res.mask.data(), tmp2_.data(), width, height, ck, ck);
+        // CLOSE only, straight off the raw mask. There used to be an OPEN stage ahead of
+        // this, and a recovery pass behind it; both are gone, because the signal here is
+        // a 1-2 px outline and 3x3 erosion deletes any line that thin -- no pixel on one
+        // has all eight neighbours set. The recovery pass fired only when the mask came
+        // out completely empty, which one target satisfies but two never do: a nearer
+        // enemy held the mask non-empty, so a thin far target was erased with nothing to
+        // put it back. Measured, open_kernel == 3 lost the far target at every height
+        // from 14 to 40 px, while 5 and 7 did not -- they erase everything, so the empty
+        // mask tripped the recovery and both targets came back. 3 was the worst value
+        // available and it was the default.
+        //
+        // Speckle rejection does not need OPEN: the connected-component area and size
+        // gates below (detection_min_bbox_area, detection_min_width/height,
+        // detection_min_contour_area) drop noise blobs without damaging the outline, and
+        // measured no worse without it -- 7 of 7 specks rejected either way, at every
+        // size from 2 to 10 px.
+        dilate_rect(res.raw_mask.data(), tmp2_.data(), width, height, ck, ck);
         erode_rect(tmp2_.data(), res.mask.data(), width, height, ck, ck);
-
-        if (bk >= 3) {
-            median_blur_3x3(res.mask.data(), tmp2_.data(), width, height);
-            res.mask.swap(tmp2_);
-        }
-
-        // Thin 1-2px mid/far enemy outlines can be completely erased by 3x3 OPEN erosion.
-        // If mask became empty while raw_mask still has outline pixels, recover via CLOSE only.
-        bool mask_has_px = false;
-        for (size_t i = 0; i < total; ++i) {
-            if (res.mask[i]) {
-                mask_has_px = true;
-                break;
-            }
-        }
-        if (!mask_has_px) {
-            int raw_nz = 0;
-            for (size_t i = 0; i < total; ++i) {
-                if (res.raw_mask[i]) {
-                    if (++raw_nz >= 10) break;
-                }
-            }
-            if (raw_nz >= 10) {
-                dilate_rect(res.raw_mask.data(), tmp2_.data(), width, height, ck, ck);
-                erode_rect(tmp2_.data(), res.mask.data(), width, height, ck, ck);
-            }
-        }
     } else {
         int close_h = std::clamp(cfg.detection_legacy_kernel_h, 11, 15);
         dilate_rect(res.raw_mask.data(), tmp2_.data(), width, height, 7, close_h);
