@@ -129,13 +129,16 @@ public:
     void set_aim_toggle_state(bool active);
     void emergency_unlock_locks();
 
+    // Public only so the suite can pin the drop accounting below; nothing else calls it.
+    void enqueue_move_steps(const std::vector<CoalescedStep>& steps,
+                            int& dropped_dx, int& dropped_dy);
+
 private:
     bool update_aim_activation(const AppConfig& cfg);
     void detect_loop();
     void tracking_loop();
     void move_queue_loop();
     void handle_button_mask(const AppConfig& cfg);
-    void enqueue_move_steps(const std::vector<CoalescedStep>& steps);
     void flush_move_queue(int& flushed_dx, int& flushed_dy);
     void update_preview(const BgrFrame& frame, const DetectionResult& det, const AppConfig& cfg);
 

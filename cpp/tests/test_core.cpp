@@ -818,6 +818,49 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_move_queue_drop_is_reported() {
+    // The 64-step cap is not optional: a 32 ms commitment model can return more steps than
+    // that in one burst. What matters is that the loss is reported, because abcurves_ has
+    // already added every returned step to cum_sent_ and that figure drives the inflight
+    // subtraction and the world model. An unreported drop biases the controller for the rest
+    // of the session, so this pins the number the caller rewinds the ledger by.
+    ConfigStore store;
+    TrackerEngine engine(store);
+
+    std::vector<CoalescedStep> steps;
+    for (int i = 0; i < 100; ++i) {
+        CoalescedStep s;
+        s.dx = 1;
+        s.dy = 2;
+        steps.push_back(s);
+    }
+
+    int ddx = -1, ddy = -1;
+    engine.enqueue_move_steps(steps, ddx, ddy);
+    // 64 queued, 36 refused.
+    if (ddx != 36 || ddy != 72) {
+        std::cerr << "[FAIL] first enqueue reported dropped (" << ddx << ", " << ddy
+                  << "), expected (36, 72)\n";
+        std::exit(1);
+    }
+
+    // Queue is full, so a second burst is lost whole -- the case the old `break` hid most
+    // completely, since it dropped every step without ever touching an accumulator.
+    engine.enqueue_move_steps(steps, ddx, ddy);
+    if (ddx != 100 || ddy != 200) {
+        std::cerr << "[FAIL] second enqueue reported dropped (" << ddx << ", " << ddy
+                  << "), expected (100, 200)\n";
+        std::exit(1);
+    }
+
+    // An empty burst must still clear the out-params rather than leave the caller's values.
+    ddx = 7; ddy = 9;
+    engine.enqueue_move_steps({}, ddx, ddy);
+    assert(ddx == 0 && ddy == 0);
+
+    std::cout << "[PASS] test_move_queue_drop_is_reported\n";
+}
+
 void test_square_fov_uses_chebyshev_distance() {
     // dist_to_center is what the FOV gate, the proximity score and the lock priority
     // all read, so the shape lives in that one measurement. A target off the crosshair
@@ -1268,6 +1311,7 @@ int main() {
     test_stable_morph_keeps_thin_far_target();
     test_head_aim_x_is_centred();
     test_square_fov_uses_chebyshev_distance();
+    test_move_queue_drop_is_reported();
     test_tactical_precision_web_hud_contract();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";

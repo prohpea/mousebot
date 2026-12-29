@@ -163,12 +163,28 @@ void TrackerEngine::handle_button_mask(const AppConfig& cfg) {
     had_active_masks_.store(any_mask, std::memory_order_relaxed);
 }
 
-void TrackerEngine::enqueue_move_steps(const std::vector<CoalescedStep>& steps) {
+void TrackerEngine::enqueue_move_steps(const std::vector<CoalescedStep>& steps,
+                                       int& dropped_dx, int& dropped_dy) {
+    dropped_dx = 0;
+    dropped_dy = 0;
     if (steps.empty()) return;
     {
         std::lock_guard<std::mutex> lk(move_q_mutex_);
         for (const auto& s : steps) {
-            if (move_q_.size() >= 64) break;
+            if (move_q_.size() >= 64) {
+                // The cap throws away the tail of a trajectory, but abcurves_ books every step
+                // it returns as sent the moment it returns it (abcurves_engine.cpp:798,
+                // cum_sent_ += out.total_dx). Silently dropping them leaves cum_sent_
+                // overstating what reached the device, and that value drives the inflight
+                // subtraction and the world model (:569, :614) -- so the controller
+                // under-corrects by the dropped amount for the rest of the session, with
+                // nothing that ever reconciles it. Report the loss so the caller can rewind
+                // the ledger. Keep counting rather than breaking: the whole tail is lost, and
+                // a partial figure would rewind by less than was actually dropped.
+                dropped_dx += s.dx;
+                dropped_dy += s.dy;
+                continue;
+            }
             move_q_.push_back(s);
         }
     }
@@ -535,14 +551,31 @@ void TrackerEngine::tracking_loop() {
                 float err_x = cfg.mouse_lock_main_x ? 0.0f : (best->head_x - frame.width * 0.5f);
                 float err_y = cfg.mouse_lock_main_y ? 0.0f : (best->head_y - frame.height * 0.5f);
 
-                float dist_speed_mult = 1.0f;
+                // Distance-adaptive speed changes how fast the aim travels, never how far it
+                // believes it has to go. err_x/err_y are the pixels remaining to the target and
+                // every consumer treats them as exactly that -- abcurves_.step takes them as
+                // dx_px and converts straight to mouse counts (abcurves_engine.cpp:522,
+                // init_tx = dx_px * cpx_x). Multiplying them told the trajectory model the
+                // target stood somewhere it does not: at a far target's 2.0 that is a
+                // proportional loop at gain 2 around the true error, re-measured and
+                // re-inflated every frame, which is the textbook overshoot condition. Scaling
+                // the speed knobs reaches the same "close on distant targets faster" intent
+                // with the position left honest. cfg is this frame's own copy (declared at the
+                // top of the loop), so the scaling cannot accumulate across frames.
                 if (cfg.distance_adaptive_speed && best->bbox.h > 0) {
-                    float ref_h = 40.0f;
-                    float ratio = static_cast<float>(best->bbox.h) / ref_h;
-                    dist_speed_mult = 1.0f / std::clamp(ratio, 0.5f, 2.0f);
+                    const float ref_h = 40.0f;
+                    const float ratio = std::clamp(static_cast<float>(best->bbox.h) / ref_h, 0.5f, 2.0f);
+                    const float m = 1.0f / ratio;
+                    // Only the active mode reads its own pair. Re-clamped to the same bounds
+                    // clamp_config enforces, so scaling can never push a knob out of range.
+                    cfg.abcurves_x_speed = std::clamp(cfg.abcurves_x_speed * m, 0.1f, 6.0f);
+                    cfg.abcurves_y_speed = std::clamp(cfg.abcurves_y_speed * m, 0.1f, 6.0f);
+                    cfg.normal_x_speed = std::clamp(cfg.normal_x_speed * m, 0.05f, 10.0f);
+                    cfg.normal_y_speed = std::clamp(cfg.normal_y_speed * m, 0.05f, 10.0f);
+                    cfg.pid_x_speed = std::clamp(cfg.pid_x_speed * m, 0.01f, 20.0f);
+                    cfg.pid_y_speed = std::clamp(cfg.pid_y_speed * m, 0.01f, 20.0f);
+                    cfg.wm_max_step = std::clamp(cfg.wm_max_step * m, 1.0f, 200.0f);
                 }
-                err_x *= dist_speed_mult;
-                err_y *= dist_speed_mult;
 
                 float dist = std::hypot(err_x, err_y);
 
@@ -568,7 +601,9 @@ void TrackerEngine::tracking_loop() {
                                 if (cfg.mouse_lock_main_x) s.dx = 0;
                                 if (cfg.mouse_lock_main_y) s.dy = 0;
                             }
-                            enqueue_move_steps(res.steps);
+                            int ddx = 0, ddy = 0;
+                            enqueue_move_steps(res.steps, ddx, ddy);
+                            abcurves_.rewind_flushed(ddx, ddy);
                         }
                     }
                 } else if (cfg.mode == "WindMouse") {
@@ -584,7 +619,8 @@ void TrackerEngine::tracking_loop() {
                             if (cfg.mouse_lock_main_x) s.dx = 0;
                             if (cfg.mouse_lock_main_y) s.dy = 0;
                         }
-                        enqueue_move_steps(steps);
+                        int ddx = 0, ddy = 0;  // WindMouse keeps no sent-ledger to rewind
+                        enqueue_move_steps(steps, ddx, ddy);
                     }
                 } else {
                     AimStep step = aim_.compute(err_x, err_y, dt, cfg);
