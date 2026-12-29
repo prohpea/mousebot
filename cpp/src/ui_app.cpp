@@ -217,6 +217,9 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
     std::vector<std::string> profiles = config_store.list_profiles();
     if (profiles.empty()) profiles.push_back("Default");
     int profile_idx = 0;
+    // Save-chip feedback: the button is useless if a click looks like nothing happened.
+    double profile_saved_at = -1.0;
+    bool profile_save_ok = false;
 
     D3DPreviewTexture preview_tex;
     uint64_t preview_seq = 0;
@@ -615,6 +618,38 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                         }
                     }
                     chip_x += pw + 6;
+                }
+
+                // Save chip. Switching profiles re-reads config.json and lays the overlay
+                // back over it, so a tuned value that the active profile pins is thrown
+                // away on the next switch unless it is written into the profile itself.
+                // That is what this does: ConfigStore::save_profile keeps the file to the
+                // keys it already pins, so the overlay stays an overlay. A key the profile
+                // does not pin needs nothing here -- it is inherited from config.json,
+                // which the controls above already save.
+                {
+                    const double now_t = ImGui::GetTime();
+                    const bool fresh = (profile_saved_at > 0.0) && (now_t - profile_saved_at < 1.4);
+                    const char* slabel = fresh ? (profile_save_ok ? "SAVED" : "SAVE FAILED") : "SAVE";
+                    ImU32 scol = fresh ? (profile_save_ok ? col_emerald : col_red) : col_amber;
+
+                    ImVec2 sts = ImGui::CalcTextSize(slabel);
+                    float spw = sts.x + 20;
+                    dl->AddRect(ImVec2(chip_x, chip_y), ImVec2(chip_x + spw, chip_y + 26), scol, 6.0f);
+                    dl->AddText(ImVec2(chip_x + 10, chip_y + 6), scol, slabel);
+
+                    ImGui::SetCursorPos(ImVec2(chip_x - wp.x, chip_y - wp.y));
+                    if (ImGui::InvisibleButton("##prof_save", ImVec2(spw, 26))) {
+                        profile_save_ok = config_store.save_profile(active_prof);
+                        profile_saved_at = now_t;
+                        if (profile_save_ok) web_server.notify_config_updated();
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("Write the current settings into profile \"%s\",\n"
+                                          "so switching profiles stops discarding them.",
+                                          active_prof.c_str());
+                    }
+                    chip_x += spw + 6;
                 }
             }
 
