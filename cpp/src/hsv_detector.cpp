@@ -723,16 +723,19 @@ void HsvDetector::estimate_head_position(const Rect& bbox,
 
     const float base_ratio = std::clamp(cfg.head_estimate_ratio, 0.05f, 0.40f);
     float eff_ratio = base_ratio;
-    // Exact continuous vertical head ratio from main.py:_estimate_head_positions
+    // Continuous vertical head ratio from main.py:_estimate_head_positions, applied as a
+    // multiplier on the configured ratio. It used to be min()/max() against base_ratio,
+    // which pinned the result to the curve's own constants: any setting above 0.095 was
+    // inert on every silhouette taller than 36 px. base_ratio == 0.095f reproduces the
+    // original curve exactly at every height.
     if (height <= 20 && width <= 20 && aspect >= 0.72f && aspect <= 1.02f) {
         eff_ratio = std::max(base_ratio, 0.24f); // Narrow square head-only peek behind cover
     } else if (height >= 36) {
-        eff_ratio = std::min(base_ratio, 0.095f); // Full/upper-body silhouette
-    } else if (height <= 20) {
-        eff_ratio = std::min(base_ratio, 0.105f);
+        eff_ratio = base_ratio; // Full/upper-body silhouette
     } else {
-        float t_h = static_cast<float>(height - 20) / 16.0f;
-        eff_ratio = std::min(base_ratio, 0.105f - 0.010f * t_h);
+        // Short/far silhouettes aim ~10.5% deeper: the bbox top edge is noisy at low pixel counts.
+        float t_h = std::clamp(static_cast<float>(height - 20) / 16.0f, 0.0f, 1.0f);
+        eff_ratio = base_ratio * (1.105f - 0.105f * t_h);
     }
 
     float geom_hx = bbox.x + width * 0.5f;
@@ -785,11 +788,13 @@ void HsvDetector::estimate_head_position(const Rect& bbox,
         }
     }
 
-    // Distance-scaled user offset (0.72..1.0 curve from main.py)
+    // Distance-scaled user offset: proportional to bbox height, so the nudge keeps the
+    // same body-relative meaning at every range. The old 0.72 + 0.28 * clamp(h/ref, 0, 1)
+    // curve flattened at h == ref and left a near-constant pixel offset, which pushed far
+    // targets most of a head-depth low and let near ones drift back up to the crown.
     float scale = 1.0f;
     if (cfg.aim_offset_distance_scaling && cfg.aim_offset_ref_height > 16.0f) {
-        float ratio = std::clamp(static_cast<float>(height) / cfg.aim_offset_ref_height, 0.0f, 1.0f);
-        scale = 0.72f + 0.28f * ratio;
+        scale = std::max(0.0f, static_cast<float>(height) / cfg.aim_offset_ref_height);
     }
     out_hx = geom_hx + cfg.aim_offset_x * scale;
     out_hy = geom_hy + cfg.aim_offset_y * scale;

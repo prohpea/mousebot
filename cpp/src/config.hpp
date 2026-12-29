@@ -59,7 +59,7 @@ struct AppConfig {
     bool anti_smoke_enabled = true;
     bool use_gpu_detect = false; // GPU-accelerated HSV range check (DirectCompute)
     bool dynamic_capture_lag_enabled = true;
-    float head_estimate_ratio = 0.14f;
+    float head_estimate_ratio = 0.095f;
     int head_refine_min_pixels = 20;
     bool enable_target_temporal_smoothing = true;
     float target_ema_alpha = 0.35f;

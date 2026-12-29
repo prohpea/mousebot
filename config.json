@@ -145,7 +145,7 @@
   "fovsize": 22.0,
   "fovsize_sec": 150.0,
   "gpu_opencl_enabled": false,
-  "head_estimate_ratio": 0.1599999964237213,
+  "head_estimate_ratio": 0.095,
   "head_refine_min_pixels": 16,
   "hsv_lighting_guard_enabled": false,
   "hybrid_ai_conf_threshold": 0.42,

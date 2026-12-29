@@ -43,7 +43,7 @@
   "firing_deadzone_boost": 0.0,
   "fovsize": 18.5,
   "fovsize_sec": 150.0,
-  "head_estimate_ratio": 0.14000000059604645,
+  "head_estimate_ratio": 0.095,
   "hsv_lighting_guard_enabled": false,
   "in_game_sens": 0.23000000417232513,
   "magnet_activation_type": "hold_enable",

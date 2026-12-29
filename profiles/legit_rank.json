@@ -11,7 +11,7 @@
   "deadzone_fov_enabled": true,
   "deadzone_fovsize": 3.2,
   "firing_deadzone_boost": 2.8,
-  "head_estimate_ratio": 0.145,
+  "head_estimate_ratio": 0.095,
   "head_refine_min_pixels": 20,
   "aim_offsetX": 0.0,
   "aim_offsetY": 1.5,

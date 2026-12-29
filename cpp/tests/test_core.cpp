@@ -726,6 +726,70 @@ float measured_step_ratio(const AppConfig& c, float err) {
     return (out[0].head_x - 200.0f) / err;
 }
 
+// --- head aim point must be body-relative, not pixel-constant --------------
+// A profile tuned at one range has to still aim at the head at every other range,
+// so the head point must land at the same fraction of the bbox regardless of how
+// many pixels tall the enemy is. Both the size ratio and the user offset feed that
+// fraction, so measure the fraction out of the real detector rather than either
+// term on its own.
+
+float detected_head_fraction(HsvDetector& det, const AppConfig& cfg, int bh, int W, int H) {
+    std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 20);
+    const int bw = std::max(10, bh * 45 / 100);
+    paint_outline_bgr(bgr, W, H, W / 2 - bw / 2, H / 2 - bh / 2, bw, bh, 3, 255, 0, 200);
+    det.reset_temporal_state();
+    auto res = det.detect(bgr.data(), W, H, cfg);
+    assert(res.targets.size() == 1);
+    const auto& t = res.targets[0];
+    assert(t.bbox.h >= 36); // keep every probe on the full-body branch of the size curve
+    return (t.head_y - static_cast<float>(t.bbox.y)) / static_cast<float>(t.bbox.h);
+}
+
+void test_head_aim_distance_invariance() {
+    const int W = 320, H = 320;
+    AppConfig cfg;
+    cfg.color = "purple";
+    cfg.detection_morph_mode = "stable";
+    cfg.fovsize = 60.0f;
+    cfg.head_estimate_ratio = 0.095f;
+    cfg.aim_offset_x = 0.0f;
+    cfg.aim_offset_y = 2.0f;
+    cfg.aim_offset_distance_scaling = true;
+    cfg.aim_offset_ref_height = 64.0f;
+
+    HsvDetector det;
+    const int heights[] = {40, 64, 96, 128, 160};
+
+    // 1. Same body fraction at every range. A pixel-constant offset drifts instead:
+    //    on a 40px silhouette it lands most of a head-depth low, on a 160px one high.
+    float lo = 1.0f, hi = 0.0f;
+    for (int bh : heights) {
+        const float f = detected_head_fraction(det, cfg, bh, W, H);
+        lo = std::min(lo, f);
+        hi = std::max(hi, f);
+    }
+    if (hi - lo > 0.004f) {
+        std::cerr << "[FAIL] head aim drifts with distance: body fraction spans " << lo
+                  << ".." << hi << " over bbox heights 40..160px\n";
+        std::exit(1);
+    }
+
+    // 2. head_estimate_ratio must actually reach the output. The size curve used to
+    //    min() it away, so every value above 0.095 behaved identically.
+    const float at_low = detected_head_fraction(det, cfg, 96, W, H);
+    AppConfig hi_cfg = cfg;
+    hi_cfg.head_estimate_ratio = 0.160f;
+    const float at_high = detected_head_fraction(det, hi_cfg, 96, W, H);
+    if (at_high - at_low < 0.050f) {
+        std::cerr << "[FAIL] head_estimate_ratio 0.095 -> 0.160 moved the aim point by only "
+                  << (at_high - at_low) << " of bbox height; the setting is clamped away\n";
+        std::exit(1);
+    }
+
+    std::cout << "[PASS] test_head_aim_distance_invariance (fraction=" << lo
+              << ", slider delta=" << (at_high - at_low) << ")\n";
+}
+
 void test_profile_smoothing_ladder() {
     const std::string cfg_path = find_prod_config_path();
     assert(!cfg_path.empty());
@@ -846,6 +910,7 @@ int main() {
     test_clamp_config_numeric_boundaries();
     test_config_json_roundtrip();
     test_profile_smoothing_ladder();
+    test_head_aim_distance_invariance();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;
