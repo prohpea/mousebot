@@ -790,6 +790,60 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_profile_overlay_save_stays_lean() {
+    const std::string lean_path = "_test_overlay.json";
+    const std::string fresh_path = "_test_overlay_fresh.json";
+
+    // A hand-written overlay: two pinned knobs plus the note the profile picker shows.
+    {
+        std::ofstream out(lean_path, std::ios::binary | std::ios::trunc);
+        assert(out.is_open());
+        out << "{\n  \"_profile_note\": \"lean\",\n  \"fovsize\": 11.0,\n"
+               "  \"target_ema_alpha\": 0.11\n}\n";
+    }
+
+    AppConfig c;
+    c.fovsize = 33.0f;
+    c.target_ema_alpha = 0.44f;
+    ConfigStore store;
+    store.update(c);
+    assert(store.save(lean_path, true));
+
+    {
+        std::ifstream in(lean_path);
+        assert(in.is_open());
+        nlohmann::json pj;
+        in >> pj;
+        // An overlay lists only what it means to pin; every other knob must keep following
+        // config.json. Saving refreshes the pinned values and adds nothing.
+        if (pj.size() != 3) {
+            std::cerr << "[FAIL] overlay save grew from 3 keys to " << pj.size()
+                      << "; it now pins knobs the profile never claimed\n";
+            std::exit(1);
+        }
+        assert(pj["_profile_note"] == "lean");
+        assert(std::abs(pj["fovsize"].get<float>() - 33.0f) < 1e-4f);
+        assert(std::abs(pj["target_ema_alpha"].get<float>() - 0.44f) < 1e-4f);
+    }
+
+    // A profile that does not exist yet has nothing to preserve, so it is written whole:
+    // a half-written overlay would silently inherit the rest from the live config.json.
+    assert(store.save(fresh_path, true));
+    {
+        std::ifstream in(fresh_path);
+        assert(in.is_open());
+        nlohmann::json pj;
+        in >> pj;
+        assert(pj.size() > 100);
+    }
+
+    DeleteFileA(lean_path.c_str());
+    DeleteFileA((lean_path + ".bak").c_str());
+    DeleteFileA(fresh_path.c_str());
+    DeleteFileA((fresh_path + ".bak").c_str());
+    std::cout << "[PASS] test_profile_overlay_save_stays_lean\n";
+}
+
 void test_profile_smoothing_ladder() {
     const std::string cfg_path = find_prod_config_path();
     assert(!cfg_path.empty());
@@ -931,6 +985,7 @@ int main() {
     test_clamp_config_numeric_boundaries();
     test_config_json_roundtrip();
     test_profile_smoothing_ladder();
+    test_profile_overlay_save_stays_lean();
     test_head_aim_distance_invariance();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";

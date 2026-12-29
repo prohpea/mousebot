@@ -166,7 +166,8 @@ float compute_zone_x_multiplier(float abs_err_x, const AppConfig& cfg);
 class ConfigStore {
 public:
     bool load(const std::string& path);
-    bool save(const std::string& path) const;
+    // overlay_only: keep an existing profile file to the keys it already lists.
+    bool save(const std::string& path, bool overlay_only = false) const;
 
     // Multi-profile support (scans profiles/*.json with 1.5s metadata cache)
     std::vector<std::string> list_profiles() const;

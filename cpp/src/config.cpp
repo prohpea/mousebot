@@ -275,7 +275,7 @@ bool ConfigStore::load(const std::string& path) {
     return true;
 }
 
-bool ConfigStore::save(const std::string& path) const {
+bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     AppConfig c = snapshot();
 
     json j = json::object();
@@ -290,6 +290,12 @@ bool ConfigStore::save(const std::string& path) const {
             }
         }
     }
+
+    // A profile overlay lists only the knobs it means to pin; every other knob has to keep
+    // following config.json, which load_profile_overlay re-reads on every switch. Remember
+    // the keys it already carried so the full dump below can be trimmed back to them.
+    // A file that does not exist yet has nothing to preserve and is written whole.
+    const json pinned = overlay_only ? j : json::object();
 
     j["udp_ip"] = c.udp_ip;
     j["udp_port"] = c.udp_port;
@@ -424,6 +430,13 @@ bool ConfigStore::save(const std::string& path) const {
     j["auto_connect_mouse_api"] = c.auto_connect_mouse_api;
     j["show_preview"] = c.show_preview;
     j["profiling_enabled"] = c.profiling_enabled;
+
+    if (overlay_only && !pinned.empty()) {
+        for (auto it = j.begin(); it != j.end();) {
+            if (pinned.contains(it.key())) ++it;
+            else it = j.erase(it);
+        }
+    }
 
     {
         std::error_code bak_ec;
@@ -753,7 +766,7 @@ bool ConfigStore::save_profile(const std::string& profile_name) {
     std::error_code ec;
     fs::create_directories(pdir, ec);
     const fs::path dst = pdir / (profile_name + ".json");
-    if (!save(dst.string())) return false;
+    if (!save(dst.string(), true)) return false;
 
     const std::string note = read_note_from_file(dst);
     std::lock_guard<std::mutex> lk(mutex_);
