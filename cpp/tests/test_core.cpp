@@ -815,6 +815,56 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_head_aim_x_is_centred() {
+    // A symmetric silhouette must give a head point on its own centre line. The crown
+    // refinement takes an inclusive column span and used to halve (min + max), which lands
+    // half a pixel left of centre: column k covers [k, k+1), so the span really runs from
+    // min to max + 1. Measured at exactly -0.50 px at every size in both morph modes.
+    const int W = 420, H = 420;
+
+    for (const char* mode : {"stable", "legacy"}) {
+        for (int bh : {24, 40, 64, 96}) {
+            for (int bw : {18, 28, 44}) {
+                if (bw > bh) continue;
+                const int ox = (W - bw) / 2, oy = (H - bh) / 2;
+
+                std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 25);
+                for (int y = oy; y < oy + bh; ++y) {
+                    for (int x = ox; x < ox + bw; ++x) {
+                        bool border = (x < ox + 2 || x >= ox + bw - 2 ||
+                                       y < oy + 2 || y >= oy + bh - 2);
+                        if (!border) continue;
+                        size_t o = (static_cast<size_t>(y) * W + x) * 3;
+                        bgr[o] = 255; bgr[o + 1] = 20; bgr[o + 2] = 200;
+                    }
+                }
+
+                AppConfig cfg;
+                cfg.color = "purple";
+                cfg.fovsize = 300.0f;
+                cfg.detection_morph_mode = mode;
+                cfg.aim_offset_x = 0.0f;   // isolate the engine from the user nudge
+                cfg.aim_offset_y = 0.0f;
+
+                HsvDetector det;
+                det.reset_temporal_state();
+                DetectionResult res = det.detect(bgr.data(), W, H, cfg, false, 0.0f, 0.0f, true);
+                assert(!res.targets.empty());
+
+                const float centre = static_cast<float>(ox) + static_cast<float>(bw) * 0.5f;
+                const float off = res.targets[0].head_x - centre;
+                if (off < -0.01f || off > 0.01f) {
+                    std::cerr << "[FAIL] morph '" << mode << "' " << bw << "x" << bh
+                              << ": head_x off centre by " << off << " px\n";
+                    std::exit(1);
+                }
+            }
+        }
+    }
+
+    std::cout << "[PASS] test_head_aim_x_is_centred\n";
+}
+
 void test_stable_morph_keeps_thin_far_target() {
     // The enemy outline is a 1-2 px line, and 3x3 OPEN erosion deletes any line that
     // thin: no pixel on it has all eight neighbours set. The detector used to recover
@@ -1084,6 +1134,7 @@ int main() {
     test_profile_overlay_save_stays_lean();
     test_head_aim_distance_invariance();
     test_stable_morph_keeps_thin_far_target();
+    test_head_aim_x_is_centred();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;

@@ -726,7 +726,13 @@ void HsvDetector::estimate_head_position(const Rect& bbox,
     float geom_hy = std::max(static_cast<float>(bbox.y) + 1.0f,
                              static_cast<float>(bbox.y) + static_cast<float>(height) * eff_ratio);
 
-    // Top 12% head crown X refinement from mask (above shoulders so arms/guns never pull X)
+    // Top 12% head crown X refinement from mask (above shoulders so arms/guns never pull X).
+    // min_cx/max_cx below are an inclusive column span, so the centre is (min + max + 1) / 2:
+    // column k covers [k, k+1), which puts the span's left edge at min_cx and its right edge
+    // at max_cx + 1. Dropping the +1 biased every refined aim point half a pixel left,
+    // measured at exactly -0.50 px on a symmetric silhouette at every size, in both morph
+    // modes, and it disagreed with the geometric fallback above, which already measures
+    // from the bbox edge.
     if (mask && mask_w > 0 && mask_h > 0) {
         int mx1 = std::clamp(bbox.x - roi_x0, 0, mask_w - 1);
         int my1 = std::clamp(bbox.y - roi_y0, 0, mask_h - 1);
@@ -751,7 +757,7 @@ void HsvDetector::estimate_head_position(const Rect& bbox,
         int min_refine_px = std::max(4, cfg.head_refine_min_pixels);
         int min_crown_px = std::max(4, std::min(12, min_refine_px / 2));
         if (crown_cnt >= min_crown_px && max_cx >= min_cx) {
-            geom_hx = static_cast<float>(roi_x0) + 0.5f * static_cast<float>(min_cx + max_cx);
+            geom_hx = static_cast<float>(roi_x0) + 0.5f * static_cast<float>(min_cx + max_cx + 1);
         } else {
             int upper_h = std::max(5, static_cast<int>(std::lround(bh_m * 0.24)));
             int uy2 = std::min(my2, my1 + upper_h);
@@ -767,7 +773,7 @@ void HsvDetector::estimate_head_position(const Rect& bbox,
                 }
             }
             if (ucnt >= min_refine_px && umax >= umin) {
-                geom_hx = static_cast<float>(roi_x0) + 0.5f * static_cast<float>(umin + umax);
+                geom_hx = static_cast<float>(roi_x0) + 0.5f * static_cast<float>(umin + umax + 1);
             }
         }
     }
