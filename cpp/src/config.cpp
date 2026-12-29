@@ -353,8 +353,11 @@ bool ConfigStore::save(const std::string& path) const {
     j["zone_x_near_mult"] = c.zone_x_near_mult;
     j["zone_x_mid_mult"] = c.zone_x_mid_mult;
     j["zone_x_far_mult"] = c.zone_x_far_mult;
-    j["aim_offsetX"] = c.aim_offset_x;
-    j["aim_offsetY"] = c.aim_offset_y;
+    // Legacy camelCase aliases stay readable on load, but are no longer written: save()
+    // merges into the existing file, so an alias left behind would freeze at its old value
+    // while aim_offset_x/y moved on, and only read order would decide the winner.
+    j.erase("aim_offsetX");
+    j.erase("aim_offsetY");
     j["aim_offset_x"] = c.aim_offset_x;
     j["aim_offset_y"] = c.aim_offset_y;
     j["aim_offset_distance_scaling"] = c.aim_offset_distance_scaling;

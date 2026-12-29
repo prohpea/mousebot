@@ -799,8 +799,8 @@ void test_profile_smoothing_ladder() {
     if (!fs::is_directory(pdir)) pdir = fs::path("profiles");
     assert(fs::is_directory(pdir));
 
-    // 1. Every shipped profile must pin all three smoothing knobs. A profile that
-    //    omits one inherits whatever config.json holds at switch time, and the UI
+    // 1. Every shipped profile must pin every knob that moves the aim point. A profile
+    //    that omits one inherits whatever config.json holds at switch time, and the UI
     //    rewrites config.json on every slider change -> same profile, different feel.
     int checked = 0;
     for (const auto& entry : fs::directory_iterator(pdir)) {
@@ -811,11 +811,21 @@ void test_profile_smoothing_ladder() {
         nlohmann::json pj;
         in >> pj;
         const char* required[] = {"target_ema_alpha", "target_switch_frames",
-                                  "target_switch_radius"};
+                                  "target_switch_radius", "aim_offset_x", "aim_offset_y",
+                                  "aim_offset_distance_scaling", "aim_offset_ref_height"};
         for (const char* key : required) {
             if (!pj.contains(key)) {
                 std::cerr << "[FAIL] profile '" << name << "' does not pin \"" << key
                           << "\"; it would inherit the live config.json value\n";
+                std::exit(1);
+            }
+        }
+        // The loader reads aim_offsetX/Y and aim_offset_x/y into the same field, snake_case
+        // last, so a profile carrying both spellings silently drops the camelCase value.
+        for (const char* alias : {"aim_offsetX", "aim_offsetY"}) {
+            if (pj.contains(alias)) {
+                std::cerr << "[FAIL] profile '" << name << "' still carries legacy key \""
+                          << alias << "\"; use the snake_case spelling only\n";
                 std::exit(1);
             }
         }
@@ -877,6 +887,17 @@ void test_config_json_roundtrip() {
         ConfigStore store;
         store.update(c);
         assert(store.save(tmp_path));
+
+        // save() merges into the file it is handed, so a legacy alias written here would
+        // stay behind forever, frozen, while aim_offset_x/y kept moving. One spelling only.
+        std::ifstream wrote_in(tmp_path);
+        assert(wrote_in.is_open());
+        nlohmann::json wrote;
+        wrote_in >> wrote;
+        assert(!wrote.contains("aim_offsetX"));
+        assert(!wrote.contains("aim_offsetY"));
+        assert(wrote.contains("aim_offset_x"));
+        assert(wrote.contains("aim_offset_y"));
     }
     {
         ConfigStore loaded;
