@@ -29,7 +29,7 @@
   "target_ema_alpha": 0.20,
   "target_switch_frames": 5,
   "target_switch_radius": 34.0,
-  "detection_morph_mode": "legacy",
+  "detection_morph_mode": "stable",
   "detection_anti_vfx_enabled": true,
   "detection_hollow_filter_enabled": true,
   "detection_upright_filter_enabled": true,
