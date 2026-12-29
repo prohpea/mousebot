@@ -33,9 +33,9 @@
   "aim_offset_ref_height": 64.0,
 
   "enable_target_temporal_smoothing": true,
-  "target_ema_alpha": 0.25,
+  "target_ema_alpha": 0.22,
   "target_switch_frames": 4,
-  "target_switch_radius": 14.0,
+  "target_switch_radius": 30.0,
 
   "anti_smoke_enabled": true,
   "detection_anti_vfx_enabled": true,

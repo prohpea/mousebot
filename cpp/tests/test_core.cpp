@@ -19,6 +19,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <iostream>
 #include <thread>
 #include <vector>
@@ -691,6 +694,109 @@ void test_clamp_config_numeric_boundaries() {
     std::cout << "[PASS] test_clamp_config_numeric_boundaries\n";
 }
 
+// --- 2C: profile smoothing ladder guard -----------------------------------
+// TargetSmoother applies a = alpha + (1 - alpha) * min(1, err / radius), so the
+// per-frame correction depends on BOTH knobs. Lowering radius to make a profile
+// "stickier" also makes it snap harder; that coupling once inverted the ladder so
+// that safe_sentinel corrected faster than aggro_duelist above ~7 px of error.
+// Measure the real smoother here rather than restating the formula.
+
+std::string find_prod_config_path() {
+    const char* candidates[] = {"config.json", "..\\..\\..\\config.json"};
+    for (const char* p : candidates) {
+        if (GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES) return std::string(p);
+    }
+    return std::string();
+}
+
+// Fraction of a pure positional error the smoother corrects on the next frame.
+// Higher = snappier. Equals the effective alpha for err <= switch_radius.
+float measured_step_ratio(const AppConfig& c, float err) {
+    TargetSmoother sm;
+    DetectedTarget t{};
+    t.bbox = Rect{200, 200, 24, 48};
+    t.head_x = 200.0f;
+    t.head_y = 200.0f;
+    std::vector<DetectedTarget> v{t};
+    sm.stabilize(v, 0.0f, 0.0f, c.target_ema_alpha, c.target_switch_frames, c.target_switch_radius);
+    v[0].head_x = 200.0f + err;
+    auto out = sm.stabilize(v, 0.0f, 0.0f, c.target_ema_alpha, c.target_switch_frames,
+                            c.target_switch_radius);
+    assert(out.size() == 1);
+    return (out[0].head_x - 200.0f) / err;
+}
+
+void test_profile_smoothing_ladder() {
+    const std::string cfg_path = find_prod_config_path();
+    assert(!cfg_path.empty());
+
+    namespace fs = std::filesystem;
+    fs::path pdir = fs::path(cfg_path).parent_path() / "profiles";
+    if (!fs::is_directory(pdir)) pdir = fs::path("profiles");
+    assert(fs::is_directory(pdir));
+
+    // 1. Every shipped profile must pin all three smoothing knobs. A profile that
+    //    omits one inherits whatever config.json holds at switch time, and the UI
+    //    rewrites config.json on every slider change -> same profile, different feel.
+    int checked = 0;
+    for (const auto& entry : fs::directory_iterator(pdir)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".json") continue;
+        const std::string name = entry.path().stem().string();
+        std::ifstream in(entry.path());
+        assert(in.is_open());
+        nlohmann::json pj;
+        in >> pj;
+        const char* required[] = {"target_ema_alpha", "target_switch_frames",
+                                  "target_switch_radius"};
+        for (const char* key : required) {
+            if (!pj.contains(key)) {
+                std::cerr << "[FAIL] profile '" << name << "' does not pin \"" << key
+                          << "\"; it would inherit the live config.json value\n";
+                std::exit(1);
+            }
+        }
+        ++checked;
+    }
+    assert(checked >= 4);
+
+    // 2. Snappiness must decrease monotonically along the shipped ladder.
+    ConfigStore store;
+    assert(store.load(cfg_path));
+    const char* ladder[] = {"aggro_duelist", "balanced_flex", "safe_sentinel", "legit_rank"};
+    std::vector<AppConfig> cfgs;
+    for (const char* name : ladder) {
+        assert(store.load_profile_overlay(name));
+        cfgs.push_back(store.snapshot());
+    }
+
+    // Probe errors must stay inside the pure-EMA regime: err > switch_radius takes
+    // the hysteresis branch, which holds position and measures switch confirmation.
+    float min_radius = 1e9f;
+    for (const auto& c : cfgs) min_radius = std::min(min_radius, c.target_switch_radius);
+    if (min_radius < 12.0f) {
+        std::cerr << "[FAIL] a ladder profile has switch_radius " << min_radius
+                  << " px, below the 12 px probe range this test relies on\n";
+        std::exit(1);
+    }
+
+    const float probes[] = {4.0f, 8.0f, 12.0f};
+    for (float err : probes) {
+        float prev = 2.0f;
+        for (size_t i = 0; i < cfgs.size(); ++i) {
+            const float r = measured_step_ratio(cfgs[i], err);
+            assert(r > 0.0f && r <= 1.0f);
+            if (!(r < prev)) {
+                std::cerr << "[FAIL] ladder inverted at err=" << err << "px: '" << ladder[i]
+                          << "' corrects " << r << " per frame, which is not less than the "
+                          << "profile above it (" << prev << ")\n";
+                std::exit(1);
+            }
+            prev = r;
+        }
+    }
+    std::cout << "[PASS] test_profile_smoothing_ladder\n";
+}
+
 void test_config_json_roundtrip() {
     const std::string tmp_path = "_test_roundtrip.json";
     {
@@ -739,6 +845,7 @@ int main() {
     test_clamp_config_string_enums();
     test_clamp_config_numeric_boundaries();
     test_config_json_roundtrip();
+    test_profile_smoothing_ladder();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;
