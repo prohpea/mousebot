@@ -1115,6 +1115,75 @@ void test_config_json_roundtrip() {
     std::cout << "[PASS] test_config_json_roundtrip\n";
 }
 
+void test_tactical_precision_web_hud_contract() {
+    const std::string tmp_cfg = "_test_tmp_tactical_hud.json";
+    DeleteFileA(tmp_cfg.c_str());
+
+    ConfigStore store;
+    assert(store.save(tmp_cfg));
+    assert(store.load(tmp_cfg));
+
+    TrackerEngine engine(store);
+    LocalWebServer web(store, engine);
+
+    // 1. HTML contract: Clean Tactical Precision theme tokens, Dark/Light toggle,
+    // progressive-disclosure <details class="acc"> drawers, zero DOM XSS sinks,
+    // and strict Zero-CDN / Zero-URL invariant
+    auto html = web.dispatch_api("GET", "/", "");
+    assert(html.status_code == 200);
+    assert(html.body.find("Stealth Operator") != std::string::npos);
+    assert(html.body.find("https://") == std::string::npos);
+    assert(html.body.find("http://") == std::string::npos);
+    assert(html.body.find("HTTPS://") == std::string::npos);
+    assert(html.body.find("HTTP://") == std::string::npos);
+    assert(html.body.find("ws://") == std::string::npos);
+    assert(html.body.find("wss://") == std::string::npos);
+    assert(html.body.find("innerHTML") == std::string::npos);
+    assert(html.body.find("outerHTML") == std::string::npos);
+    assert(html.body.find("eval(") == std::string::npos);
+    assert(html.body.find("data-theme") != std::string::npos);
+    assert(html.body.find("id=\"themeToggle\"") != std::string::npos);
+    assert(html.body.find("details class=\"acc\"") != std::string::npos);
+    assert(html.body.find("toggleAllAcc") != std::string::npos);
+    for (const char* ctrl_id : {
+             "id=\"zone_x_speed_enabled\"", "id=\"zone_x_near_px\"", "id=\"zone_x_far_px\"",
+             "id=\"zone_x_near_mult\"", "id=\"zone_x_mid_mult\"", "id=\"zone_x_far_mult\"",
+             "id=\"use_gpu_detect\"", "id=\"o_zone_px_pair\"", "id=\"o_zone_x_near_mult\"",
+             "id=\"o_zone_x_mid_mult\"", "id=\"o_zone_x_far_mult\""}) {
+        assert(html.body.find(ctrl_id) != std::string::npos);
+    }
+
+    // 2. Malformed POST /api/config rejected with 400
+    auto bad_post = web.dispatch_api("POST", "/api/config", "{not valid json");
+    assert(bad_post.status_code == 400);
+
+    // 3. Zone-X & GPU-detect config fields exposed and round-tripped via /api/config and /api/state
+    auto post_res = web.dispatch_api(
+        "POST", "/api/config",
+        R"({"zone_x_speed_enabled":false,"zone_x_near_px":6.5,"zone_x_far_px":14.0,"zone_x_near_mult":0.75,"zone_x_mid_mult":1.05,"zone_x_far_mult":1.25,"use_gpu_detect":true})");
+    assert(post_res.status_code == 200);
+
+    auto get_res = web.dispatch_api("GET", "/api/config", "");
+    assert(get_res.status_code == 200);
+    auto cj = nlohmann::json::parse(get_res.body);
+    assert(cj.at("zone_x_speed_enabled").get<bool>() == false);
+    assert(std::abs(cj.at("zone_x_near_px").get<float>() - 6.5f) < 1e-3f);
+    assert(std::abs(cj.at("zone_x_far_px").get<float>() - 14.0f) < 1e-3f);
+    assert(std::abs(cj.at("zone_x_near_mult").get<float>() - 0.75f) < 1e-3f);
+    assert(std::abs(cj.at("zone_x_mid_mult").get<float>() - 1.05f) < 1e-3f);
+    assert(std::abs(cj.at("zone_x_far_mult").get<float>() - 1.25f) < 1e-3f);
+    assert(cj.at("use_gpu_detect").get<bool>() == true);
+
+    auto st_res = web.dispatch_api("GET", "/api/state", "");
+    assert(st_res.status_code == 200);
+    auto sj = nlohmann::json::parse(st_res.body);
+    assert(sj.at("config").at("zone_x_speed_enabled").get<bool>() == false);
+    assert(sj.at("config").at("use_gpu_detect").get<bool>() == true);
+
+    DeleteFileA(tmp_cfg.c_str());
+    std::cout << "[PASS] test_tactical_precision_web_hud_contract\n";
+}
+
 int main() {
     test_bgr_to_hsv();
     test_xudp_fragment_reassembly();
@@ -1135,6 +1204,7 @@ int main() {
     test_head_aim_distance_invariance();
     test_stable_morph_keeps_thin_far_target();
     test_head_aim_x_is_centred();
+    test_tactical_precision_web_hud_contract();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;
