@@ -11,8 +11,6 @@
   "deadzone_fovsize": 1.8,
   "firing_deadzone_boost": 1.0,
 
-  "in_game_sens": 0.23,
-  "mouse_dpi": 1100.0,
   "abcurves_commitment_ms": 8,
   "abcurves_x_speed": 1.75,
   "abcurves_y_speed": 1.25,
