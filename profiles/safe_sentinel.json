@@ -6,6 +6,7 @@
   "aimbot_activation_type": "toggle",
   "selected_mouse_button": 4,
 
+  "fov_shape": "square",
   "fovsize": 13.0,
   "deadzone_fov_enabled": true,
   "deadzone_fovsize": 3.5,

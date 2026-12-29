@@ -27,6 +27,7 @@
   "target_switch_radius": 22.0,
   "enableaim": true,
   "firing_deadzone_boost": 0.0,
+  "fov_shape": "square",
   "fovsize": 18.5,
   "head_estimate_ratio": 0.095,
   "head_refine_min_pixels": 20,
