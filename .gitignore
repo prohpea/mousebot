@@ -14,6 +14,7 @@ out/
 *.tmp
 imgui.ini
 _test_tmp_*.json
+_test_*.json.bak
 
 # Release binaries (versioned backups)
 releases/
