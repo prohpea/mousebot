@@ -79,7 +79,7 @@
   "serial_port_mode": "Auto",
   "show_preview": false,
   "target_ema_alpha": 0.20000000298023224,
-  "target_fps": 144,
+  "target_fps": 240,
   "target_switch_frames": 5,
   "target_switch_radius": 34.0,
   "tbfovsize": 5.0,
