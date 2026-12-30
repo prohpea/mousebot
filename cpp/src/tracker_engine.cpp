@@ -577,6 +577,20 @@ void TrackerEngine::tracking_loop() {
                     cfg.wm_max_step = std::clamp(cfg.wm_max_step * m, 1.0f, 200.0f);
                 }
 
+                // Zone-X horizontal gain: near/mid/far multipliers smoothstepped by how far
+                // off-target the aim is horizontally (config.cpp:216). It returns 1.0 when the
+                // knob is off, so this is a no-op then. It is a SPEED gain, so it scales the
+                // speed knobs -- scaling err_x instead would lie to the trajectory model about
+                // where the target is, which is the bug 8e2b1ef removed. X axis only, and so
+                // it cannot reach WindMouse: wm_max_step is isotropic, and bending it would
+                // move the vertical aim too.
+                const float zone_x_mult = compute_zone_x_multiplier(std::abs(err_x), cfg);
+                if (zone_x_mult != 1.0f) {
+                    cfg.abcurves_x_speed = std::clamp(cfg.abcurves_x_speed * zone_x_mult, 0.1f, 6.0f);
+                    cfg.normal_x_speed = std::clamp(cfg.normal_x_speed * zone_x_mult, 0.05f, 10.0f);
+                    cfg.pid_x_speed = std::clamp(cfg.pid_x_speed * zone_x_mult, 0.01f, 20.0f);
+                }
+
                 const float dist = fov_distance(err_x, err_y, cfg);
 
                 if (cfg.mode == "ABCurves" && abcurves_.is_ready()) {

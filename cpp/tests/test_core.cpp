@@ -835,6 +835,114 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_aim_type_picks_the_bone() {
+    // aim_type was a three-button segment in the HUD that changed nothing at all. It now
+    // chooses the point the whole pipeline calls the target, so this measures the point the
+    // detector actually hands out -- the same field the FOV gate and the aim error read.
+    const int W = 420, H = 420;
+    const int bw = 28, bh = 62;
+    const int ox = W / 2 - bw / 2; // centred on X so only the Y bone differs
+
+    auto probe = [&](const char* aim_type, int oy, DetectedTarget& out) {
+        std::vector<uint8_t> bgr(static_cast<size_t>(W) * H * 3, 25);
+        for (int y = oy; y < oy + bh; ++y) {
+            for (int x = ox; x < ox + bw; ++x) {
+                const bool border = (x < ox + 2 || x >= ox + bw - 2 ||
+                                     y < oy + 2 || y >= oy + bh - 2);
+                if (!border) continue;
+                const size_t o = (static_cast<size_t>(y) * W + x) * 3;
+                bgr[o] = 255; bgr[o + 1] = 20; bgr[o + 2] = 200;
+            }
+        }
+        AppConfig cfg;
+        cfg.color = "purple";
+        cfg.fovsize = 300.0f;
+        cfg.aim_type = aim_type;
+        cfg.aim_offset_x = 0.0f;
+        cfg.aim_offset_y = 0.0f;
+        ConfigStore::clamp_config(cfg);
+        assert(std::string(cfg.aim_type) == aim_type); // all three must survive the clamp
+        HsvDetector det;
+        det.reset_temporal_state();
+        DetectionResult res = det.detect(bgr.data(), W, H, cfg, false, 0.0f, 0.0f, true);
+        assert(!res.targets.empty());
+        out = res.targets[0];
+    };
+
+    // Target ABOVE the crosshair: the head sits near the top of the box, so it is the FAR
+    // bone and the body centre is the near one.
+    const int oy_above = 100;
+    DetectedTarget head_a{}, body_a{}, near_a{};
+    probe("head", oy_above, head_a);
+    probe("body", oy_above, body_a);
+    probe("nearest", oy_above, near_a);
+
+    const float body_y = static_cast<float>(body_a.bbox.y) + 0.5f * static_cast<float>(body_a.bbox.h);
+    if (std::abs(body_a.head_y - body_y) > 0.01f) {
+        std::cerr << "[FAIL] aim_type body aimed at " << body_a.head_y
+                  << ", expected the bbox centre " << body_y << "\n";
+        std::exit(1);
+    }
+    assert(head_a.head_y < body_y - 1.0f);            // head really is the upper bone
+    assert(std::abs(near_a.head_y - body_a.head_y) < 0.01f); // nearest took the body here
+
+    // Target BELOW the crosshair: now the head is the NEAR bone, so nearest must keep it.
+    DetectedTarget head_b{}, body_b{}, near_b{};
+    probe("head", 250, head_b);
+    probe("body", 250, body_b);
+    probe("nearest", 250, near_b);
+    assert(near_b.dist_to_center <= body_b.dist_to_center + 0.01f);
+    if (std::abs(near_b.head_y - head_b.head_y) > 0.01f) {
+        std::cerr << "[FAIL] aim_type nearest took " << near_b.head_y
+                  << " but the head at " << head_b.head_y << " was the closer bone\n";
+        std::exit(1);
+    }
+
+    // Whatever it picks, it must be the point the gate measures -- not a second opinion.
+    assert(near_a.dist_to_center <= head_a.dist_to_center + 0.01f);
+
+    std::cout << "[PASS] test_aim_type_picks_the_bone (head=" << head_a.head_y
+              << " body=" << body_a.head_y << ")\n";
+}
+
+void test_zone_x_gain_curve() {
+    // compute_zone_x_multiplier shipped complete and was never called by anything. It is a
+    // horizontal SPEED gain, so tracker_engine scales the x speed knobs by it; scaling err_x
+    // instead would lie to the trajectory model, which is the bug 8e2b1ef removed.
+    AppConfig cfg;
+
+    // Off must be exactly 1.0 -- that is what makes the new wiring a no-op when disabled.
+    cfg.zone_x_speed_enabled = false;
+    assert(compute_zone_x_multiplier(0.0f, cfg) == 1.0f);
+    assert(compute_zone_x_multiplier(999.0f, cfg) == 1.0f);
+
+    cfg.zone_x_speed_enabled = true;
+    cfg.zone_x_near_px = 5.0f;
+    cfg.zone_x_far_px = 12.5f;
+    cfg.zone_x_near_mult = 0.80f;
+    cfg.zone_x_mid_mult = 1.00f;
+    cfg.zone_x_far_mult = 1.18f;
+
+    // Flat inside the near zone and flat past the far edge: the gain cannot run away at
+    // either end, which is what keeps it safe to multiply a speed knob by.
+    assert(std::abs(compute_zone_x_multiplier(0.0f, cfg) - 0.80f) < 1e-4f);
+    assert(std::abs(compute_zone_x_multiplier(5.0f, cfg) - 0.80f) < 1e-4f);
+    assert(std::abs(compute_zone_x_multiplier(12.5f, cfg) - 1.18f) < 1e-4f);
+    assert(std::abs(compute_zone_x_multiplier(5000.0f, cfg) - 1.18f) < 1e-4f);
+    assert(std::abs(compute_zone_x_multiplier(8.75f, cfg) - 1.00f) < 1e-4f); // the mid point
+
+    // Monotone across the whole span, so no error distance is ever aimed at more slowly
+    // than a nearer one.
+    float prev = -1.0f;
+    for (float e = 0.0f; e <= 20.0f; e += 0.25f) {
+        const float m = compute_zone_x_multiplier(e, cfg);
+        assert(m >= prev - 1e-4f);
+        prev = m;
+    }
+
+    std::cout << "[PASS] test_zone_x_gain_curve\n";
+}
+
 void test_every_hud_slider_reaches_its_clamp() {
     // The HUD is the only place numbers can be tuned at all -- ui_app.cpp carries no slider.
     // A slider whose travel runs past clamp_config's bound looks like it does something and
@@ -1423,7 +1531,20 @@ void test_tactical_precision_web_hud_contract() {
     std::cout << "[PASS] test_tactical_precision_web_hud_contract\n";
 }
 
+// The suite runs from the repo root, beside the real config.json, and ConfigStore
+// defaults path_ to "config.json" -- so any test that saves without setting a path
+// overwrites the user's live tuning. That has happened twice. Snapshot it and refuse
+// to report success if the bytes moved; cheaper than finding out from git status.
+std::string read_file_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return {};
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
 int main() {
+    const std::string cfg_path = "config.json";
+    const std::string cfg_before = read_file_bytes(cfg_path);
+
     test_bgr_to_hsv();
     test_xudp_fragment_reassembly();
     test_hsv_detect_and_split_wide();
@@ -1447,8 +1568,16 @@ int main() {
     test_move_queue_drop_is_reported();
     test_deadzone_follows_fov_shape_and_firing_boost();
     test_every_hud_slider_reaches_its_clamp();
+    test_aim_type_picks_the_bone();
+    test_zone_x_gain_curve();
     test_tactical_precision_web_hud_contract();
     benchmark_hsv_320x320();
+
+    if (!cfg_before.empty() && read_file_bytes(cfg_path) != cfg_before) {
+        std::cerr << "[FAIL] a test rewrote " << cfg_path
+                  << " -- point its ConfigStore at a throwaway path before it saves\n";
+        std::exit(1);
+    }
     std::cout << "ALL C++ TESTS PASSED.\n";
     return 0;
 }

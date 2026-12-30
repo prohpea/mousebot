@@ -1153,6 +1153,33 @@ DetectionResult HsvDetector::detect(const uint8_t* bgr, int full_w, int full_h, 
         DetectedTarget t;
         t.bbox = r;
         estimate_head_position(r, res.mask.data(), width, height, roi_x0, roi_y0, cfg, t.head_x, t.head_y);
+
+        // aim_type picks which point on the target the WHOLE pipeline treats as the target:
+        // dist_to_center right below, the FOV gate, the lock priority sort, the smoother and
+        // the aim error all read head_x/head_y. Choosing here is what keeps them agreeing --
+        // picking the body later, in tracker_engine, would let the aim point sit outside a FOV
+        // the target was admitted into on its head distance, and the Normal-mode gate would
+        // then refuse to move to a target the engine had just selected.
+        // clamp_config guarantees one of head/body/nearest (config.cpp:509).
+        if (cfg.aim_type != "head") {
+            const float body_x = static_cast<float>(r.x) + 0.5f * static_cast<float>(r.w);
+            const float body_y = static_cast<float>(r.y) + 0.5f * static_cast<float>(r.h);
+            bool take_body = (cfg.aim_type == "body");
+            if (cfg.aim_type == "nearest") {
+                // Whichever bone needs less movement, measured with the same metric the gate
+                // will use, so "nearest" means nearest to the gate as well as to the eye.
+                const float d_head = fov_distance(t.head_x - static_cast<float>(fcx),
+                                                 t.head_y - static_cast<float>(fcy), cfg);
+                const float d_body = fov_distance(body_x - static_cast<float>(fcx),
+                                                 body_y - static_cast<float>(fcy), cfg);
+                take_body = (d_body < d_head);
+            }
+            if (take_body) {
+                t.head_x = body_x;
+                t.head_y = body_y;
+            }
+        }
+
         t.dist_to_center = fov_distance(static_cast<float>(t.head_x - fcx),
                                         static_cast<float>(t.head_y - fcy), cfg);
         res.targets.push_back(t);
