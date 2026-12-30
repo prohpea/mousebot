@@ -818,6 +818,40 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_deadzone_follows_fov_shape_and_firing_boost() {
+    // Two defects lived here, both because the deadzone decision existed in two copies that
+    // drifted: tracker_engine measured it with hypot while a square FOV was selected, and
+    // AimController never saw the firing boost at all.
+    AppConfig cfg;
+    cfg.fovsize = 100.0f;
+
+    // 1. One metric, following fov_shape. 3-4-5 triangle makes the two shapes unmistakable.
+    cfg.fov_shape = "circle";
+    assert(std::abs(fov_distance(30.0f, 40.0f, cfg) - 50.0f) < 1e-3f);
+    cfg.fov_shape = "square";
+    assert(std::abs(fov_distance(30.0f, 40.0f, cfg) - 40.0f) < 1e-3f);
+    // Sign must not matter: err is signed, every gate wants the magnitude.
+    assert(std::abs(fov_distance(-30.0f, -40.0f, cfg) - 40.0f) < 1e-3f);
+    assert(std::abs(fov_distance(0.0f, 0.0f, cfg)) < 1e-6f);
+
+    // 2. AimController reads the deadzone straight off cfg, so tracker_engine must hand it the
+    // boosted value while firing. Pin the contract at 4 px: the raw 3 px deadzone lets the aim
+    // move, the boosted 5 px holds it. Before the fix the second case still moved.
+    cfg.fov_shape = "circle";
+    cfg.mode = "Normal";
+    cfg.deadzone_fov_enabled = true;
+    AimController aim;
+
+    cfg.deadzone_fovsize = 3.0f;
+    assert(aim.compute(4.0f, 0.0f, 0.007, cfg).moved);
+
+    aim.reset(); // clear the subpixel carry the move above left behind
+    cfg.deadzone_fovsize = 3.0f + 2.0f; // what eff_deadzone becomes with a 2 px firing boost
+    assert(!aim.compute(4.0f, 0.0f, 0.007, cfg).moved);
+
+    std::cout << "[PASS] test_deadzone_follows_fov_shape_and_firing_boost\n";
+}
+
 void test_move_queue_drop_is_reported() {
     // The 64-step cap is not optional: a 32 ms commitment model can return more steps than
     // that in one burst. What matters is that the loss is reported, because abcurves_ has
@@ -1312,6 +1346,7 @@ int main() {
     test_head_aim_x_is_centred();
     test_square_fov_uses_chebyshev_distance();
     test_move_queue_drop_is_reported();
+    test_deadzone_follows_fov_shape_and_firing_boost();
     test_tactical_precision_web_hud_contract();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";

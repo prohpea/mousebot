@@ -577,7 +577,7 @@ void TrackerEngine::tracking_loop() {
                     cfg.wm_max_step = std::clamp(cfg.wm_max_step * m, 1.0f, 200.0f);
                 }
 
-                float dist = std::hypot(err_x, err_y);
+                const float dist = fov_distance(err_x, err_y, cfg);
 
                 if (cfg.mode == "ABCurves" && abcurves_.is_ready()) {
                     if (cfg.deadzone_fov_enabled && dist <= eff_deadzone) {
@@ -623,6 +623,12 @@ void TrackerEngine::tracking_loop() {
                         enqueue_move_steps(steps, ddx, ddy);
                     }
                 } else {
+                    // ABCurves and WindMouse gate on eff_deadzone just above, but
+                    // AimController re-derives the deadzone from cfg, so the firing boost
+                    // silently did nothing in Normal/PID/Flick. Hand it the same value the
+                    // other two branches use. cfg is this frame's own copy, so this cannot
+                    // leak into the stored config or across frames.
+                    cfg.deadzone_fovsize = eff_deadzone;
                     AimStep step = aim_.compute(err_x, err_y, dt, cfg);
                     if (cfg.mouse_lock_main_x) step.dx = 0;
                     if (cfg.mouse_lock_main_y) step.dy = 0;

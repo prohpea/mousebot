@@ -1153,16 +1153,8 @@ DetectionResult HsvDetector::detect(const uint8_t* bgr, int full_w, int full_h, 
         DetectedTarget t;
         t.bbox = r;
         estimate_head_position(r, res.mask.data(), width, height, roi_x0, roi_y0, cfg, t.head_x, t.head_y);
-        // A square FOV measures with the Chebyshev distance. Every consumer of
-        // dist_to_center then agrees with the box the preview draws: the gate in
-        // tracker_engine, the proximity score beside it, and the lock priority sort
-        // below. Measuring a square FOV with hypot would put a corner target inside
-        // the box but give it a negative proximity score.
-        const double ddx = std::abs(static_cast<double>(t.head_x) - fcx);
-        const double ddy = std::abs(static_cast<double>(t.head_y) - fcy);
-        t.dist_to_center = static_cast<float>(cfg.fov_shape == "square"
-                                              ? std::max(ddx, ddy)
-                                              : std::hypot(ddx, ddy));
+        t.dist_to_center = fov_distance(static_cast<float>(t.head_x - fcx),
+                                        static_cast<float>(t.head_y - fcy), cfg);
         res.targets.push_back(t);
     }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -158,6 +159,16 @@ struct AppConfig {
     // Profiling
     bool profiling_enabled = true;
 };
+
+// Distance from the crosshair under the active FOV shape. Every gate must measure with
+// this one function: a square FOV wants the Chebyshev distance so the gates agree with
+// the box the preview draws, and three separate copies of that ternary had already
+// drifted apart once -- the deadzone kept measuring a circle inside a square FOV.
+inline float fov_distance(float dx, float dy, const AppConfig& cfg) {
+    const float ax = dx < 0.0f ? -dx : dx;
+    const float ay = dy < 0.0f ? -dy : dy;
+    return cfg.fov_shape == "square" ? (ax > ay ? ax : ay) : std::hypot(ax, ay);
+}
 
 // Compute C1 smoothstep Zone X horizontal gain multiplier from |err_x| in pixels.
 float compute_zone_x_multiplier(float abs_err_x, const AppConfig& cfg);
