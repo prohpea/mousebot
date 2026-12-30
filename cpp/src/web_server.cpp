@@ -273,15 +273,15 @@ const char* kHudPart3HeaderAndTab1 = R"HUD(<body>
         <div class="row"><label>Horizon</label>
           <div class="seg" id="segComm"><button data-v="8" onclick="setSeg('abcurves_commitment_ms',8)">8 ms</button><button data-v="16" onclick="setSeg('abcurves_commitment_ms',16)">16 ms</button><button data-v="32" onclick="setSeg('abcurves_commitment_ms',32)">32 ms</button></div>
         </div>
-        <div class="srow"><div class="srow-top"><label>Speed X</label><span class="val" id="o_abcurves_x_speed">1.32</span></div><input id="abcurves_x_speed" type="range" min="0.1" max="10" step="0.02" oninput="onSlider('abcurves_x_speed',+this.value,'')"/></div>
-        <div class="srow"><div class="srow-top"><label>Speed Y</label><span class="val" id="o_abcurves_y_speed">0.94</span></div><input id="abcurves_y_speed" type="range" min="0.1" max="10" step="0.02" oninput="onSlider('abcurves_y_speed',+this.value,'')"/></div>
+        <div class="srow"><div class="srow-top"><label>Speed X</label><span class="val" id="o_abcurves_x_speed">1.32</span></div><input id="abcurves_x_speed" type="range" min="0.1" max="6" step="0.02" oninput="onSlider('abcurves_x_speed',+this.value,'')"/></div>
+        <div class="srow"><div class="srow-top"><label>Speed Y</label><span class="val" id="o_abcurves_y_speed">0.94</span></div><input id="abcurves_y_speed" type="range" min="0.1" max="6" step="0.02" oninput="onSlider('abcurves_y_speed',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Max Step</label><span class="val" id="o_abcurves_max_step">35 px</span></div><input id="abcurves_max_step" type="range" min="1" max="100" step="1" oninput="onSlider('abcurves_max_step',+this.value,' px')"/></div>
         <div class="row"><label>Planner Seed</label><input id="abcurves_seed" type="number" step="1" onchange="onField('abcurves_seed',parseInt(this.value,10))"/></div>
       </div>
       <div id="mNormal" class="mode-section">
         <div class="srow"><div class="srow-top"><label>Speed X</label><span class="val" id="o_normal_x_speed">0.65</span></div><input id="normal_x_speed" type="range" min="0.1" max="10" step="0.05" oninput="onSlider('normal_x_speed',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Speed Y</label><span class="val" id="o_normal_y_speed">0.45</span></div><input id="normal_y_speed" type="range" min="0.1" max="10" step="0.05" oninput="onSlider('normal_y_speed',+this.value,'')"/></div>
-        <div class="srow"><div class="srow-top"><label>Smoothing</label><span class="val" id="o_normalsmooth">12.0</span></div><input id="normalsmooth" type="range" min="1" max="100" step="0.5" oninput="onSlider('normalsmooth',+this.value,'')"/></div>
+        <div class="srow"><div class="srow-top"><label>Smoothing</label><span class="val" id="o_normalsmooth">12.0</span></div><input id="normalsmooth" type="range" min="1" max="60" step="0.5" oninput="onSlider('normalsmooth',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Smooth FOV</label><span class="val" id="o_normalsmoothfov">30.0</span></div><input id="normalsmoothfov" type="range" min="1" max="200" step="0.5" oninput="onSlider('normalsmoothfov',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Max Step</label><span class="val" id="o_max_step">35 px</span></div><input id="max_step" type="range" min="1" max="100" step="1" oninput="onSlider('max_step',+this.value,' px')"/></div>
       </div>
@@ -321,7 +321,7 @@ const char* kHudPart4Tab1AdvAndTab2 = R"HUD(
         <div class="srow"><div class="srow-top"><label>Offset Reference Height</label><span class="val" id="o_aim_offset_ref_height">64</span></div><input id="aim_offset_ref_height" type="range" min="10" max="200" step="1" oninput="onSlider('aim_offset_ref_height',+this.value,'')"/></div>
       </div>
       <div>
-        <div class="srow"><div class="srow-top"><label>Crown Head Ratio</label><span class="val" id="o_head_estimate_ratio">0.10</span></div><input id="head_estimate_ratio" type="range" min="0" max="1" step="0.005" oninput="onSlider('head_estimate_ratio',+this.value,'')"/></div>
+        <div class="srow"><div class="srow-top"><label>Crown Head Ratio</label><span class="val" id="o_head_estimate_ratio">0.10</span></div><input id="head_estimate_ratio" type="range" min="0.05" max="0.4" step="0.005" oninput="onSlider('head_estimate_ratio',+this.value,'')"/></div>
         <div class="row"><label>In-Game Sensitivity</label><input id="in_game_sens" type="number" step="0.01" onchange="onField('in_game_sens',+this.value)"/></div>
         <div class="row"><label>Mouse DPI</label><input id="mouse_dpi" type="number" step="50" onchange="onField('mouse_dpi',+this.value)"/></div>
       </div>
@@ -334,7 +334,7 @@ const char* kHudPart4Tab1AdvAndTab2 = R"HUD(
       <div>
         <div class="row"><label>Velocity Lead Prediction</label><label class="sw"><input id="velocity_lead_enabled" type="checkbox" onchange="onField('velocity_lead_enabled',this.checked)"/><span></span></label></div>
         <div class="srow"><div class="srow-top"><label>Lead Gain</label><span class="val" id="o_velocity_lead_gain">0.18</span></div><input id="velocity_lead_gain" type="range" min="0" max="2" step="0.02" oninput="onSlider('velocity_lead_gain',+this.value,'')"/></div>
-        <div class="srow"><div class="srow-top"><label>Lead Max Clamp</label><span class="val" id="o_velocity_lead_max_px">3.5 px</span></div><input id="velocity_lead_max_px" type="range" min="0" max="50" step="0.5" oninput="onSlider('velocity_lead_max_px',+this.value,' px')"/></div>
+        <div class="srow"><div class="srow-top"><label>Lead Max Clamp</label><span class="val" id="o_velocity_lead_max_px">3.5 px</span></div><input id="velocity_lead_max_px" type="range" min="0" max="30" step="0.5" oninput="onSlider('velocity_lead_max_px',+this.value,' px')"/></div>
         <div class="row"><label>Dynamic Capture Lag Est.</label><label class="sw"><input id="dynamic_capture_lag_enabled" type="checkbox" onchange="onField('dynamic_capture_lag_enabled',this.checked)"/><span></span></label></div>
       </div>
       <div>
@@ -413,7 +413,7 @@ const char* kHudPart5Tabs345Sidebar = R"HUD(
         <div class="srow"><div class="srow-top"><label>Trigger FOV</label><span class="val" id="o_tbfovsize">5.0</span></div><input id="tbfovsize" type="range" min="1" max="50" step="0.5" oninput="onSlider('tbfovsize',+this.value,'')"/></div>
       </div>
       <div>
-        <div class="srow"><div class="srow-top"><label>Center ROI Size</label><span class="val" id="o_trigger_roi_size">8 px</span></div><input id="trigger_roi_size" type="range" min="1" max="200" step="1" oninput="onSlider('trigger_roi_size',+this.value,' px')"/></div>
+        <div class="srow"><div class="srow-top"><label>Center ROI Size</label><span class="val" id="o_trigger_roi_size">8 px</span></div><input id="trigger_roi_size" type="range" min="2" max="64" step="1" oninput="onSlider('trigger_roi_size',+this.value,' px')"/></div>
         <div class="srow"><div class="srow-top"><label>Confirm Frames</label><span class="val" id="o_trigger_confirm_frames">2</span></div><input id="trigger_confirm_frames" type="range" min="1" max="10" step="1" oninput="onSlider('trigger_confirm_frames',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Min Matched Pixels</label><span class="val" id="o_trigger_min_pixels">4</span></div><input id="trigger_min_pixels" type="range" min="1" max="500" step="1" oninput="onSlider('trigger_min_pixels',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Min Fill Ratio</label><span class="val" id="o_trigger_min_ratio">0.03</span></div><input id="trigger_min_ratio" type="range" min="0" max="1" step="0.01" oninput="onSlider('trigger_min_ratio',+this.value,'')"/></div>

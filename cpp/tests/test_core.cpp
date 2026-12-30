@@ -818,6 +818,87 @@ void test_head_aim_distance_invariance() {
               << ", slider delta=" << (at_high - at_low) << ")\n";
 }
 
+void test_every_hud_slider_reaches_its_clamp() {
+    // The HUD is the only place numbers can be tuned at all -- ui_app.cpp carries no slider.
+    // A slider whose travel runs past clamp_config's bound looks like it does something and
+    // does not: head_estimate_ratio ran 0..1 against a [0.05, 0.40] clamp, so 60% of the
+    // travel on the knob that aims at the head was dead. Rather than re-list the bounds here
+    // (a third copy, free to drift like the last three did), parse the real shipped HTML and
+    // push the sliders through POST /api/config -- the exact path the browser uses -- then
+    // read them back. Any slider added later with an unchecked bound fails here.
+    //
+    // All sliders are pushed to the same end at once, not one at a time, because several
+    // bounds are a pair: clamp_config swaps wm_min_step past wm_max_step (config.cpp:585)
+    // and custom_hsv_min_h past max_h. Driving the whole panel to one end keeps every pair
+    // ordered, so what is left is a slider fighting its own bound -- which is the bug.
+    // POST /api/config persists through config_store_.save(loaded_path())
+    // (web_server.cpp:1341), and a default-constructed ConfigStore has path_ "config.json".
+    // Without this the test rewrites the real config with 54 sliders at their extremes --
+    // it did exactly that once. load() sets path_ even for a file that does not exist, so
+    // this aims the writes at a throwaway and leaves cfg_ at defaults.
+    const std::string tmp_cfg = "_test_slider_sweep.json";
+    std::remove(tmp_cfg.c_str());
+    ConfigStore store;
+    store.load(tmp_cfg);
+    assert(store.loaded_path() == tmp_cfg);
+    TrackerEngine engine(store);
+    LocalWebServer web(store, engine);
+
+    const std::string html = web.dispatch_api("GET", "/", "").body;
+    assert(html.find("<input id=\"") != std::string::npos);
+
+    struct Slider { std::string id; double lo; double hi; };
+    std::vector<Slider> sliders;
+    const std::string tag = "<input id=\"";
+    for (size_t pos = 0; (pos = html.find(tag, pos)) != std::string::npos;) {
+        pos += tag.size();
+        const size_t id_end = html.find('"', pos);
+        const std::string id = html.substr(pos, id_end - pos);
+        const size_t tag_end = html.find('>', id_end);
+        const std::string attrs = html.substr(id_end, tag_end - id_end);
+        pos = tag_end;
+        if (attrs.find("type=\"range\"") == std::string::npos) continue;
+
+        auto attr = [&](const char* name, double& out) -> bool {
+            const size_t a = attrs.find(std::string(name) + "=\"");
+            if (a == std::string::npos) return false;
+            const size_t v0 = attrs.find('"', a + std::strlen(name)) + 1;
+            out = std::stod(attrs.substr(v0, attrs.find('"', v0) - v0));
+            return true;
+        };
+        Slider sl{id, 0.0, 0.0};
+        if (attr("min", sl.lo) && attr("max", sl.hi)) sliders.push_back(sl);
+    }
+    assert(sliders.size() > 20);
+
+    int checked = 0;
+    for (int end_idx = 0; end_idx < 2; ++end_idx) {
+        nlohmann::json body;
+        for (const auto& sl : sliders) body[sl.id] = (end_idx == 0 ? sl.lo : sl.hi);
+        web.dispatch_api("POST", "/api/config", body.dump());
+        const nlohmann::json back =
+            nlohmann::json::parse(web.dispatch_api("GET", "/api/config", "").body);
+
+        for (const auto& sl : sliders) {
+            // A control that is not a config key is the wiring test's business, not this one.
+            if (!back.contains(sl.id) || !back[sl.id].is_number()) continue;
+            const double want = (end_idx == 0 ? sl.lo : sl.hi);
+            const double got = back[sl.id].get<double>();
+            if (std::abs(got - want) > 1e-3) {
+                std::cerr << "[FAIL] slider '" << sl.id << "' drags to " << want
+                          << " but the config comes back " << got
+                          << " -- that end of the slider does nothing\n";
+                std::exit(1);
+            }
+            ++checked;
+        }
+    }
+    assert(checked > 40);
+    std::remove(tmp_cfg.c_str());
+    std::cout << "[PASS] test_every_hud_slider_reaches_its_clamp (" << checked
+              << " slider ends)\n";
+}
+
 void test_deadzone_follows_fov_shape_and_firing_boost() {
     // Two defects lived here, both because the deadzone decision existed in two copies that
     // drifted: tracker_engine measured it with hypot while a square FOV was selected, and
@@ -1152,7 +1233,8 @@ void test_profile_smoothing_ladder() {
         in >> pj;
         const char* required[] = {"target_ema_alpha", "target_switch_frames",
                                   "target_switch_radius", "aim_offset_x", "aim_offset_y",
-                                  "aim_offset_distance_scaling", "aim_offset_ref_height"};
+                                  "aim_offset_distance_scaling", "aim_offset_ref_height",
+                                  "fov_shape", "detection_morph_mode"};
         for (const char* key : required) {
             if (!pj.contains(key)) {
                 std::cerr << "[FAIL] profile '" << name << "' does not pin \"" << key
@@ -1347,6 +1429,7 @@ int main() {
     test_square_fov_uses_chebyshev_distance();
     test_move_queue_drop_is_reported();
     test_deadzone_follows_fov_shape_and_firing_boost();
+    test_every_hud_slider_reaches_its_clamp();
     test_tactical_precision_web_hud_contract();
     benchmark_hsv_320x320();
     std::cout << "ALL C++ TESTS PASSED.\n";
