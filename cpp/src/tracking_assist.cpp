@@ -277,7 +277,8 @@ void TargetSmoother::reset() {
 }
 
 std::vector<DetectedTarget> TargetSmoother::stabilize(const std::vector<DetectedTarget>& targets,
-                                                      float center_x, float center_y) {
+                                                      float center_x, float center_y,
+                                                      const AppConfig& cfg) {
     if (targets.empty()) {
         has_cand_ = false;
         stable_count_ = 0;
@@ -296,7 +297,7 @@ std::vector<DetectedTarget> TargetSmoother::stabilize(const std::vector<Detected
         last_y_ = best.head_y;
         last_bbox_ = best.bbox;
         DetectedTarget out = best;
-        out.dist_to_center = std::hypot(out.head_x - center_x, out.head_y - center_y);
+        out.dist_to_center = fov_distance(out.head_x - center_x, out.head_y - center_y, cfg);
         return {out};
     }
 
@@ -341,17 +342,18 @@ std::vector<DetectedTarget> TargetSmoother::stabilize(const std::vector<Detected
     out.bbox = desired_bbox;
     out.head_x = sx;
     out.head_y = sy;
-    out.dist_to_center = std::hypot(sx - center_x, sy - center_y);
+    out.dist_to_center = fov_distance(sx - center_x, sy - center_y, cfg);
     return {out};
 }
 
 std::vector<DetectedTarget> TargetSmoother::stabilize(const std::vector<DetectedTarget>& targets,
                                                       float center_x, float center_y,
+                                                      const AppConfig& cfg,
                                                       float ema_alpha, int switch_confirm_frames, float switch_radius) {
     ema_alpha_ = std::clamp(ema_alpha, 0.0f, 1.0f);
     switch_confirm_frames_ = std::max(1, switch_confirm_frames);
     switch_radius_px_ = std::max(6.0f, switch_radius);
-    return stabilize(targets, center_x, center_y);
+    return stabilize(targets, center_x, center_y, cfg);
 }
 
 // ---------------- 2E: CaptureLagEstimator ----------------

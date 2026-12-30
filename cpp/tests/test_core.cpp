@@ -313,16 +313,33 @@ void test_selected_features_1a_2b_2c_2e() {
 
     // 2C: TargetSmoother holds old target against 1-frame far jump, switches after 3 confirms
     TargetSmoother smoother(0.5f, 3, 18.0f);
+    AppConfig scfg;
     DetectedTarget tA{Rect{150, 140, 20, 50}, 160.0f, 150.0f, 10.0f};
     DetectedTarget tB{Rect{210, 140, 20, 50}, 220.0f, 150.0f, 60.0f};
-    auto r0 = smoother.stabilize({tA}, 160.0f, 160.0f);
+    auto r0 = smoother.stabilize({tA}, 160.0f, 160.0f, scfg);
     assert(std::abs(r0[0].head_x - 160.0f) < 1e-3f);
-    auto r1 = smoother.stabilize({tB}, 160.0f, 160.0f); // confirm 1 -> stays on tA
+    auto r1 = smoother.stabilize({tB}, 160.0f, 160.0f, scfg); // confirm 1 -> stays on tA
     assert(std::abs(r1[0].head_x - 160.0f) < 1e-3f);
-    auto r2 = smoother.stabilize({tB}, 160.0f, 160.0f); // confirm 2 -> stays on tA
+    auto r2 = smoother.stabilize({tB}, 160.0f, 160.0f, scfg); // confirm 2 -> stays on tA
     assert(std::abs(r2[0].head_x - 160.0f) < 1e-3f);
-    auto r3 = smoother.stabilize({tB}, 160.0f, 160.0f); // confirm 3 -> moves towards tB
+    auto r3 = smoother.stabilize({tB}, 160.0f, 160.0f, scfg); // confirm 3 -> moves towards tB
     assert(r3[0].head_x > 180.0f);
+
+    // The smoother rewrites dist_to_center and runs BEFORE the FOV gate, so its metric has
+    // to be the shared one. While it owned a private hypot, a square FOV silently went back
+    // to being a circle -- the gate never saw the shape at all.
+    {
+        TargetSmoother sq(1.0f, 1, 6.0f);
+        AppConfig c2;
+        DetectedTarget t{Rect{190, 190, 20, 50}, 230.0f, 220.0f, 0.0f}; // +70, +60 off centre
+        c2.fov_shape = "circle";
+        const float circ = sq.stabilize({t}, 160.0f, 160.0f, c2)[0].dist_to_center;
+        TargetSmoother sq2(1.0f, 1, 6.0f);
+        c2.fov_shape = "square";
+        const float squa = sq2.stabilize({t}, 160.0f, 160.0f, c2)[0].dist_to_center;
+        assert(std::abs(circ - std::hypot(70.0f, 60.0f)) < 0.01f);
+        assert(std::abs(squa - 70.0f) < 0.01f);
+    }
 
     // 2E: CaptureLagEstimator stays bounded in [10ms, 65ms]
     CaptureLagEstimator lag;
@@ -746,9 +763,9 @@ float measured_step_ratio(const AppConfig& c, float err) {
     t.head_x = 200.0f;
     t.head_y = 200.0f;
     std::vector<DetectedTarget> v{t};
-    sm.stabilize(v, 0.0f, 0.0f, c.target_ema_alpha, c.target_switch_frames, c.target_switch_radius);
+    sm.stabilize(v, 0.0f, 0.0f, c, c.target_ema_alpha, c.target_switch_frames, c.target_switch_radius);
     v[0].head_x = 200.0f + err;
-    auto out = sm.stabilize(v, 0.0f, 0.0f, c.target_ema_alpha, c.target_switch_frames,
+    auto out = sm.stabilize(v, 0.0f, 0.0f, c, c.target_ema_alpha, c.target_switch_frames,
                             c.target_switch_radius);
     assert(out.size() == 1);
     return (out[0].head_x - 200.0f) / err;

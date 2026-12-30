@@ -41,10 +41,13 @@ public:
                             float switch_radius_px = 18.0f);
 
     void reset();
+    // cfg only to measure dist_to_center with fov_distance: this rewrites the value the
+    // detector set, and it runs before the FOV gate, so owning a private metric here
+    // silently turned a square FOV back into a circle.
     std::vector<DetectedTarget> stabilize(const std::vector<DetectedTarget>& targets,
-                                          float center_x, float center_y);
+                                          float center_x, float center_y, const AppConfig& cfg);
     std::vector<DetectedTarget> stabilize(const std::vector<DetectedTarget>& targets,
-                                          float center_x, float center_y,
+                                          float center_x, float center_y, const AppConfig& cfg,
                                           float ema_alpha, int switch_confirm_frames, float switch_radius);
 
 private:

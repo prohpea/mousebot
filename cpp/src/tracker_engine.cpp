@@ -411,7 +411,7 @@ void TrackerEngine::detect_loop() {
         if (cfg.enable_target_temporal_smoothing) {
             if (!det.targets.empty()) {
                 det.targets = target_smoother_.stabilize(
-                    det.targets, frame.width * 0.5f, frame.height * 0.5f,
+                    det.targets, frame.width * 0.5f, frame.height * 0.5f, cfg,
                     cfg.target_ema_alpha, cfg.target_switch_frames, cfg.target_switch_radius);
             } else {
                 target_smoother_.reset();
