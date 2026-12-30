@@ -25,7 +25,7 @@
   "enable_target_temporal_smoothing": true,
   "enableaim": true,
   "firing_deadzone_boost": 1.5,
-  "fov_shape": "circle",
+  "fov_shape": "square",
   "fovsize": 17.0,
   "head_estimate_ratio": 0.0949999988079071,
   "head_refine_min_pixels": 20,
