@@ -29,7 +29,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
     engine.start();
 
     mousebot::LocalWebServer web_server(config_store, engine);
-    web_server.start("0.0.0.0", 8080);
+    // Loopback only: the HUD has no authentication, so anything on the LAN could
+    // otherwise read /api/state and POST ~120 settings, enableaim included.
+    web_server.start("127.0.0.1", 8080);
 
     int rc = mousebot::run_ui_app(config_store, engine, web_server);
 

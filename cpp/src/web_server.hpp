@@ -20,7 +20,8 @@ struct ApiResponse {
 };
 
 // Lightweight embedded HTTP server (WinSock2) serving the Obsidian Tactical HUD
-// and REST JSON API on 0.0.0.0:8080 (PC1 LAN + PC2 localhost).
+// and REST JSON API on 127.0.0.1:8080. The API is unauthenticated, so binding it
+// anywhere but loopback hands every setting to the whole LAN.
 class LocalWebServer {
 public:
     LocalWebServer(ConfigStore& config_store, TrackerEngine& engine);
