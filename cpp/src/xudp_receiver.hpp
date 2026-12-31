@@ -44,6 +44,7 @@ struct XUdpStats {
     uint64_t reassembly_drops = 0;
     uint64_t queue_drops = 0;
     uint64_t decode_errors = 0;
+    bool decoder_ready = false;
     std::string decoder_backend;
     std::string bound_endpoint;
 
@@ -164,6 +165,7 @@ private:
 
     // Static connection metadata
     mutable std::mutex stats_mutex_;
+    bool decoder_ready_ = false;
     std::string decoder_backend_;
     std::string bound_endpoint_;
 

@@ -979,7 +979,9 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
                     const float x = cx;
                     const float y = cy;
                     const bool streaming = t.udp_connected && (t.rx_fps > 0.5);
-                    const ImU32 u_col = !t.udp_connected ? P.red : (streaming ? P.mint : P.amber);
+                    const ImU32 u_col = (!t.udp_connected || !t.decoder_ready)
+                                            ? P.red
+                                            : (streaming ? P.mint : P.amber);
                     draw_card_shell(x, y, "xUDP STREAM", u_col);
 
                     const float btn_w = calc_font_text_size(fonts.bold, "Reconnect").x + 18.0f * S;
@@ -990,6 +992,11 @@ int run_ui_app(ConfigStore& config_store, TrackerEngine& engine, LocalWebServer&
 
                     if (!t.udp_connected) {
                         std::snprintf(buf, sizeof(buf), "OFFLINE");
+                    } else if (!t.decoder_ready) {
+                        // turbojpeg.dll is the only JPEG path, so without it no frame can
+                        // ever decode. Say that, instead of sitting at "LISTENING (0 FPS)"
+                        // and pointing the blame at the network.
+                        std::snprintf(buf, sizeof(buf), "NO JPEG DECODER");
                     } else if (!streaming) {
                         std::snprintf(buf, sizeof(buf), "LISTENING (0 FPS)");
                     } else {

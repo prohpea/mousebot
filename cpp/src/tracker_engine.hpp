@@ -65,6 +65,7 @@ struct EngineTelemetry {
     int target_count = 0;
     int frame_width = 0;
     int frame_height = 0;
+    bool decoder_ready = false;
     std::string decoder_backend;
     std::string abcurves_status;
     std::string udp_endpoint;

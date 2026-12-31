@@ -522,6 +522,7 @@ const char* kHudPart5Tabs345Sidebar = R"HUD(
     <div class="sync-row"><span>Last Sync</span><b id="vSyncAge">0s</b></div>
     <div class="sync-row"><span>Visible Targets</span><b id="vTgt">0</b></div>
     <div class="sync-row"><span>ABCurves DLL</span><b id="vAbc">-</b></div>
+    <div class="sync-row"><span>JPEG Decoder</span><b id="vJpeg">-</b></div>
     <div class="row" style="margin-top:10px"><button class="btn em" style="width:100%" onclick="saveActive()">Save To Active Profile</button></div>
 </div>
 </div>
@@ -805,6 +806,7 @@ function renderState(d,forceSync){
   document.getElementById('vSyncAge').textContent=Math.max(0,Math.round(d.last_sync_age_s||0))+'s ago';
   document.getElementById('vTgt').textContent=d.target_count||0;
   document.getElementById('vAbc').textContent=d.abcurves_ready?'READY':'FALLBACK';
+  const je=document.getElementById('vJpeg');je.textContent=d.decoder_ready?'READY':'MISSING';je.title=d.decoder_backend||'';
   document.getElementById('vUdpEp').textContent=d.udp_endpoint||'-';
   document.getElementById('vComPort').textContent=d.serial_connected?(d.mouse_port+' @ '+d.mouse_baud):'-';
   const pc=document.getElementById('profChips');
@@ -1145,6 +1147,8 @@ std::string LocalWebServer::build_state_json() const {
         {"udp_connected", t.udp_connected},
         {"serial_connected", t.mouse_connected},
         {"mouse_connected", t.mouse_connected},
+        {"decoder_ready", t.decoder_ready},
+        {"decoder_backend", t.decoder_backend},
         {"abcurves_ready", t.abcurves_ready},
         {"abcurves_status", t.abcurves_status},
         {"target_count", t.target_count},

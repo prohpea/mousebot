@@ -580,6 +580,12 @@ void test_toggle_status_readonly_and_json() {
         assert(j.contains("fps") && j.contains("decode_ms") && j.contains("detect_ms"));
         assert(j.contains("aim_ms") && j.contains("age_ms") && j.contains("udp_drop"));
         assert(j.contains("eff_lag_ms") && j.contains("tick_1khz_ms"));
+        // This engine was never started, so turbojpeg.dll was never loaded -- the only way
+        // to exercise the missing-decoder state. It cannot be reproduced by deleting the
+        // copy beside the exe: the loader's last-resort candidates include
+        // C:\\libjpeg-turbo64 and the OBS install, and a dev box has one of them.
+        assert(j.contains("decoder_backend"));
+        assert(j.at("decoder_ready").get<bool>() == false);
         assert(j.contains("udp_connected") && j.contains("serial_connected"));
     }
 

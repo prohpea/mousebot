@@ -332,6 +332,7 @@ bool XUdpReceiver::start(const std::string& ip, int port) {
 
     {
         std::lock_guard<std::mutex> lk(stats_mutex_);
+        decoder_ready_ = decoder_.is_ready();
         decoder_backend_ = decoder_.backend_name();
         bound_endpoint_ = bind_ip + ":" + std::to_string(port);
     }
@@ -659,6 +660,7 @@ XUdpStats XUdpReceiver::stats() const {
     s.suggested_quality = suggested_quality_.load(std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lk(stats_mutex_);
+        s.decoder_ready = decoder_ready_;
         s.decoder_backend = decoder_backend_;
         s.bound_endpoint = bound_endpoint_;
     }

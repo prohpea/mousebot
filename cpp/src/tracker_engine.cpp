@@ -511,6 +511,7 @@ void TrackerEngine::tracking_loop() {
             telem_.reassembly_drops = us.reassembly_drops;
             telem_.udp_loss_rate = us.loss_rate;
             telem_.udp_connection_state = us.connection_state;
+            telem_.decoder_ready = us.decoder_ready;
             telem_.decoder_backend = us.decoder_backend;
             telem_.udp_endpoint = us.bound_endpoint;
             telem_.mouse_port = mouse_.connected_port();
@@ -738,6 +739,7 @@ void TrackerEngine::tracking_loop() {
                 telem_.target_dx = 0.0f;
                 telem_.target_dy = 0.0f;
             }
+            telem_.decoder_ready = us.decoder_ready;
             telem_.decoder_backend = us.decoder_backend;
             telem_.udp_endpoint = us.bound_endpoint;
             telem_.mouse_port = mouse_.connected_port();
