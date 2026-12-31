@@ -538,8 +538,10 @@ void ConfigStore::clamp_config(AppConfig& c) {
     c.abcurves_y_speed = std::clamp(c.abcurves_y_speed, 0.1f, 6.0f);
     c.abcurves_max_step = std::clamp(c.abcurves_max_step, 1.0f, 200.0f);
     c.abcurves_seed = clamp_int(c.abcurves_seed, 1, 999999);
-    c.velocity_lead_gain = std::clamp(c.velocity_lead_gain, 0.0f, 2.0f);
-    c.velocity_lead_max_px = std::clamp(c.velocity_lead_max_px, 0.0f, 30.0f);
+    // Bounds mirror the engine's own re-clamp at abcurves_engine.cpp:650-651; wider
+    // than this is slider travel the lead calculation silently throws away.
+    c.velocity_lead_gain = std::clamp(c.velocity_lead_gain, 0.0f, 1.0f);
+    c.velocity_lead_max_px = std::clamp(c.velocity_lead_max_px, 0.0f, 12.0f);
     c.aim_offset_x = std::clamp(c.aim_offset_x, -40.0f, 40.0f);
     c.aim_offset_y = std::clamp(c.aim_offset_y, -40.0f, 40.0f);
     c.normal_x_speed = std::clamp(c.normal_x_speed, 0.05f, 10.0f);

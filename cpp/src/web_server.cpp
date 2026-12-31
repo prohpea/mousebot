@@ -333,8 +333,8 @@ const char* kHudPart4Tab1AdvAndTab2 = R"HUD(
     <div class="acc-body grid2">
       <div>
         <div class="row"><label>Velocity Lead Prediction</label><label class="sw"><input id="velocity_lead_enabled" type="checkbox" onchange="onField('velocity_lead_enabled',this.checked)"/><span></span></label></div>
-        <div class="srow"><div class="srow-top"><label>Lead Gain</label><span class="val" id="o_velocity_lead_gain">0.18</span></div><input id="velocity_lead_gain" type="range" min="0" max="2" step="0.02" oninput="onSlider('velocity_lead_gain',+this.value,'')"/></div>
-        <div class="srow"><div class="srow-top"><label>Lead Max Clamp</label><span class="val" id="o_velocity_lead_max_px">3.5 px</span></div><input id="velocity_lead_max_px" type="range" min="0" max="30" step="0.5" oninput="onSlider('velocity_lead_max_px',+this.value,' px')"/></div>
+        <div class="srow"><div class="srow-top"><label>Lead Gain</label><span class="val" id="o_velocity_lead_gain">0.18</span></div><input id="velocity_lead_gain" type="range" min="0" max="1" step="0.02" oninput="onSlider('velocity_lead_gain',+this.value,'')"/></div>
+        <div class="srow"><div class="srow-top"><label>Lead Max Clamp</label><span class="val" id="o_velocity_lead_max_px">3.5 px</span></div><input id="velocity_lead_max_px" type="range" min="0" max="12" step="0.5" oninput="onSlider('velocity_lead_max_px',+this.value,' px')"/></div>
         <div class="row"><label>Dynamic Capture Lag Est.</label><label class="sw"><input id="dynamic_capture_lag_enabled" type="checkbox" onchange="onField('dynamic_capture_lag_enabled',this.checked)"/><span></span></label></div>
       </div>
       <div>
