@@ -8,6 +8,7 @@
 
   "fov_shape": "square",
   "fovsize": 13.0,
+  "custom_hsv_min_s": 55,
   "deadzone_fov_enabled": true,
   "deadzone_fovsize": 3.5,
   "firing_deadzone_boost": 3.0,
@@ -40,7 +41,7 @@
   "detection_anti_vfx_enabled": true,
   "detection_hollow_filter_enabled": true,
   "detection_upright_filter_enabled": true,
-  "detection_morph_mode": "stable",
+  "detection_morph_mode": "legacy",
   "detection_merge_distance": 28,
 
   "trigger_enabled": false,
