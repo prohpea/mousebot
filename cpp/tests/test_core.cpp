@@ -1359,7 +1359,8 @@ void test_profile_smoothing_ladder() {
         const char* required[] = {"target_ema_alpha", "target_switch_frames",
                                   "target_switch_radius", "aim_offset_x", "aim_offset_y",
                                   "aim_offset_distance_scaling", "aim_offset_ref_height",
-                                  "fov_shape", "detection_morph_mode"};
+                                  "fov_shape", "detection_morph_mode",
+                                  "custom_hsv_min_s"};
         for (const char* key : required) {
             if (!pj.contains(key)) {
                 std::cerr << "[FAIL] profile '" << name << "' does not pin \"" << key
