@@ -55,6 +55,13 @@ struct XUdpStats {
     std::string connection_state;     // "disconnected"/"connecting"/"connected"/"timeout"
 };
 
+// The socket takes frames from any source and the stream ends at a real hardware mouse, so
+// the first valid sender claims it: packets from another address are dropped while that
+// claim is fresh. A claim idle past the grace is released, so PC1 changing address recovers
+// on its own instead of going silent.
+bool xudp_source_accepted(bool have_sender, uint32_t claimed_ip, uint32_t incoming_ip,
+                          double since_claim_s, double idle_grace_s);
+
 // Standalone xUDP 8-byte (<IHH) fragment reassembler (unit-testable without sockets).
 class XUdpFragmentAssembler {
 public:

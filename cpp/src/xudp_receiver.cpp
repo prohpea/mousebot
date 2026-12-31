@@ -11,6 +11,17 @@
 
 namespace mousebot {
 
+// One second of silence releases a sender's claim: far longer than a frame gap at the
+// lowest supported rate (15 fps, 67 ms), short enough that a genuine address change costs
+// a second of stream rather than the session.
+constexpr double kSenderClaimIdleSec = 1.0;
+
+bool xudp_source_accepted(bool have_sender, uint32_t claimed_ip, uint32_t incoming_ip,
+                          double since_claim_s, double idle_grace_s) {
+    if (!have_sender || incoming_ip == claimed_ip) return true;
+    return since_claim_s >= idle_grace_s;
+}
+
 namespace {
 
 double now_seconds() {
@@ -380,6 +391,7 @@ void XUdpReceiver::recv_loop() {
     double last_quality_send_t = 0.0;
     sockaddr_in sender_addr{};
     bool have_sender = false;
+    double sender_claim_t = 0.0;
 
     while (running_.load(std::memory_order_relaxed)) {
         SOCKET s = static_cast<SOCKET>(sock_);
@@ -407,6 +419,13 @@ void XUdpReceiver::recv_loop() {
             if (n <= 0) break;
 
             const double t_now = now_seconds();
+            // Ahead of the counters, so a flood from another host cannot keep the link
+            // looking alive while the real sender is gone.
+            if (!xudp_source_accepted(have_sender, sender_addr.sin_addr.s_addr,
+                                      from_addr.sin_addr.s_addr, t_now - sender_claim_t,
+                                      kSenderClaimIdleSec)) {
+                continue;
+            }
             packets_received_.fetch_add(1, std::memory_order_relaxed);
             last_packet_time_.store(t_now, std::memory_order_relaxed);
 
@@ -440,6 +459,7 @@ void XUdpReceiver::recv_loop() {
                 sender_quality_.store(xhdr.quality, std::memory_order_relaxed);
                 sender_addr = from_addr;
                 have_sender = true;
+                sender_claim_t = t_now;
 
                 if (jpeg_ptr[0] == 0xFF && jpeg_ptr[1] == 0xD8) {
                     if (frames_in_batch > 0) drained_drops_.fetch_add(1, std::memory_order_relaxed);

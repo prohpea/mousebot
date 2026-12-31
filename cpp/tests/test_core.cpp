@@ -102,6 +102,15 @@ void test_xudp_fragment_reassembly() {
             assert(out[0] == 0xFF && out[1] == 0xD8);
         }
     }
+    // Source claim: no claim yet, or the same host, is always accepted; another host is
+    // dropped while the claim is fresh and accepted once it has gone stale, so a PC1
+    // address change costs a second of stream rather than the session.
+    const uint32_t ip_a = 0x0100A8C0u, ip_b = 0x0200A8C0u;
+    assert(xudp_source_accepted(false, 0u, ip_b, 0.0, 1.0));
+    assert(xudp_source_accepted(true, ip_a, ip_a, 5.0, 1.0));
+    assert(!xudp_source_accepted(true, ip_a, ip_b, 0.2, 1.0));
+    assert(xudp_source_accepted(true, ip_a, ip_b, 1.5, 1.0));
+
     std::cout << "[PASS] test_xudp_fragment_reassembly\n";
 }
 
