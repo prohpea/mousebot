@@ -745,6 +745,19 @@ void test_clamp_config_numeric_boundaries() {
     // HSV min/max swap: set min_h=170, max_h=10 -> after clamp, min_h <= max_h
     { AppConfig c; c.custom_hsv_min_h = 170; c.custom_hsv_max_h = 10; ConfigStore::clamp_config(c); assert(c.custom_hsv_min_h <= c.custom_hsv_max_h); }
 
+    // The engine reads only the min of each trigger pair, so dragging the unread "Max"
+    // below it must not rewrite the min.
+    {
+        AppConfig c;
+        c.trigger_hold_min_ms = 80.0f;  c.trigger_hold_max_ms = 10.0f;
+        c.trigger_delay_min_ms = 50.0f; c.trigger_delay_max_ms = 5.0f;
+        ConfigStore::clamp_config(c);
+        assert(std::abs(c.trigger_hold_min_ms - 80.0f) < 1e-4f);
+        assert(std::abs(c.trigger_delay_min_ms - 50.0f) < 1e-4f);
+        assert(c.trigger_hold_max_ms >= c.trigger_hold_min_ms);
+        assert(c.trigger_delay_max_ms >= c.trigger_delay_min_ms);
+    }
+
     std::cout << "[PASS] test_clamp_config_numeric_boundaries\n";
 }
 

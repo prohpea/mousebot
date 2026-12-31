@@ -601,13 +601,17 @@ void ConfigStore::clamp_config(AppConfig& c) {
     c.trigger_min_ratio = std::clamp(c.trigger_min_ratio, 0.0f, 1.0f);
     c.trigger_delay_min_ms = std::clamp(c.trigger_delay_min_ms, 0.0f, 5000.0f);
     c.trigger_delay_max_ms = std::clamp(c.trigger_delay_max_ms, 0.0f, 5000.0f);
-    if (c.trigger_delay_min_ms > c.trigger_delay_max_ms) std::swap(c.trigger_delay_min_ms, c.trigger_delay_max_ms);
+    // The engine reads only the min of each trigger pair; every max here is unread. A swap
+    // would let a drag on an unread "Max" slider silently rewrite the value the engine does
+    // read, so raise the max and leave the min alone. The other min/max pairs in this
+    // function have both halves read, so they keep the swap.
+    c.trigger_delay_max_ms = std::max(c.trigger_delay_max_ms, c.trigger_delay_min_ms);
     c.trigger_hold_min_ms = std::clamp(c.trigger_hold_min_ms, 0.0f, 5000.0f);
     c.trigger_hold_max_ms = std::clamp(c.trigger_hold_max_ms, 0.0f, 5000.0f);
-    if (c.trigger_hold_min_ms > c.trigger_hold_max_ms) std::swap(c.trigger_hold_min_ms, c.trigger_hold_max_ms);
+    c.trigger_hold_max_ms = std::max(c.trigger_hold_max_ms, c.trigger_hold_min_ms);
     c.trigger_cooldown_min_ms = std::clamp(c.trigger_cooldown_min_ms, 0.0f, 5000.0f);
     c.trigger_cooldown_max_ms = std::clamp(c.trigger_cooldown_max_ms, 0.0f, 5000.0f);
-    if (c.trigger_cooldown_min_ms > c.trigger_cooldown_max_ms) std::swap(c.trigger_cooldown_min_ms, c.trigger_cooldown_max_ms);
+    c.trigger_cooldown_max_ms = std::max(c.trigger_cooldown_max_ms, c.trigger_cooldown_min_ms);
 
     c.detection_close_kernel = clamp_int(c.detection_close_kernel, 1, 31);
     c.detection_legacy_kernel_h = clamp_int(c.detection_legacy_kernel_h, 1, 31);
