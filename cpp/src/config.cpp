@@ -436,13 +436,46 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["profiling_enabled"] = c.profiling_enabled;
 
     if (overlay_only) {
-        // load_profile_overlay restores these from the live config on every switch, so an
-        // overlay can never set them -- and they describe the machine and its LAN. Without
-        // this, a profile written whole (a name with no file yet, so nothing to trim back
-        // to) carries them into the tracked profiles/ directory.
-        j.erase("udp_ip");
-        j.erase("udp_port");
-        j.erase("serial_port_mode");
+        // Every key load_profile_overlay hands back from the live config after applying an
+        // overlay. The overlay can never set one of these, so carrying it only misleads
+        // whoever reads the file; three of them also describe the machine and its LAN, and
+        // profiles/ is tracked. Without this, a profile written whole (a name with no file
+        // yet, so nothing to trim back to) takes the lot into the repository.
+        for (const char* k : {"udp_ip", "udp_port", "target_fps", "color",
+                              "custom_hsv_min_h", "custom_hsv_max_h", "custom_hsv_min_s",
+                              "custom_hsv_max_s", "custom_hsv_min_v", "custom_hsv_max_v",
+                              "serial_port_mode", "mouse_api", "in_game_sens", "mouse_dpi",
+                              "show_preview"}) {
+            j.erase(k);
+        }
+
+        // A profile pins its own mode, and each branch of the aim dispatch reads only its
+        // own family, so a family the pinned mode cannot reach is dead weight in the file.
+        // Two families are deliberately left in for every mode: abcurves_*, because
+        // TrackerEngine::start reads abcurves_commitment_ms and abcurves_seed before any
+        // mode is consulted, and pid_*, because aim_controller.cpp:34 routes every mode but
+        // Normal into the PID branch -- which is what actually runs when abcurves.dll fails
+        // to load. Saving an existing profile can now drop such a key, by design.
+        const std::string overlay_mode = j.value("mode", std::string("ABCurves"));
+        if (overlay_mode != "WindMouse") {
+            for (const char* k : {"wm_gravity", "wm_wind", "wm_min_delay", "wm_max_delay",
+                                  "wm_min_step", "wm_max_step", "wm_distance_threshold"}) {
+                j.erase(k);
+            }
+        }
+        if (overlay_mode != "Normal") {
+            // normalsmooth and normalsmoothfov have no engine reader under any mode; they
+            // sit here because they are Normal's smoothing pair and belong with it.
+            for (const char* k : {"normal_x_speed", "normal_y_speed", "normalsmooth",
+                                  "normalsmoothfov"}) {
+                j.erase(k);
+            }
+        } else {
+            for (const char* k : {"pid_kp", "pid_ki", "pid_kd", "pid_x_speed",
+                                  "pid_y_speed", "pid_max_output"}) {
+                j.erase(k);
+            }
+        }
     }
 
     if (overlay_only && !pinned.empty()) {

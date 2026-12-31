@@ -1307,6 +1307,8 @@ void test_stable_morph_keeps_thin_far_target() {
 void test_profile_overlay_save_stays_lean() {
     const std::string lean_path = "_test_overlay.json";
     const std::string fresh_path = "_test_overlay_fresh.json";
+    const std::string normal_path = "_test_overlay_normal.json";
+    size_t fresh_keys = 0;
 
     // A hand-written overlay: two pinned knobs plus the note the profile picker shows.
     {
@@ -1342,19 +1344,76 @@ void test_profile_overlay_save_stays_lean() {
 
     // A profile that does not exist yet has nothing to preserve, so it is written whole:
     // a half-written overlay would silently inherit the rest from the live config.json.
+    // Clear it first: a leftover from an earlier failed run would become the pinned set and
+    // quietly turn this into the lean case, hiding whatever regression it is meant to catch.
+    DeleteFileA(fresh_path.c_str());
+    DeleteFileA((fresh_path + ".bak").c_str());
     assert(store.save(fresh_path, true));
     {
         std::ifstream in(fresh_path);
         assert(in.is_open());
         nlohmann::json pj;
         in >> pj;
-        assert(pj.size() > 100);
-        // ...but never the keys load_profile_overlay restores from the live config anyway.
-        // They cannot do anything in a profile, and profiles/ is tracked in a public repo.
-        for (const char* leaky : {"udp_ip", "udp_port", "serial_port_mode"}) {
+        assert(pj.size() > 80);
+        fresh_keys = pj.size();
+        // ...but never a key load_profile_overlay restores from the live config anyway, and
+        // never a family this profile's own mode cannot reach. Both are unreachable, and
+        // profiles/ is tracked in a public repo.
+        for (const char* leaky : {"udp_ip", "udp_port", "target_fps", "color",
+                                  "custom_hsv_min_h", "custom_hsv_max_h", "custom_hsv_min_s",
+                                  "custom_hsv_max_s", "custom_hsv_min_v", "custom_hsv_max_v",
+                                  "serial_port_mode", "mouse_api", "in_game_sens",
+                                  "mouse_dpi", "show_preview",
+                                  "wm_gravity", "wm_wind", "wm_min_delay", "wm_max_delay",
+                                  "wm_min_step", "wm_max_step", "wm_distance_threshold",
+                                  "normal_x_speed", "normal_y_speed", "normalsmooth",
+                                  "normalsmoothfov"}) {
             if (pj.contains(leaky)) {
-                std::cerr << "[FAIL] a fresh profile overlay carries \"" << leaky
-                          << "\"; that key is machine state, not tuning\n";
+                std::cerr << "[FAIL] a fresh ABCurves overlay carries \"" << leaky
+                          << "\"; nothing it pins there can ever be read\n";
+                std::exit(1);
+            }
+        }
+        // The two families that must survive an ABCurves profile. pid_* is the branch
+        // aim_controller.cpp:34 falls into when abcurves.dll is not ready, and
+        // TrackerEngine::start reads abcurves_commitment_ms before any mode is consulted.
+        for (const char* kept : {"pid_kp", "pid_x_speed", "abcurves_commitment_ms",
+                                 "abcurves_seed"}) {
+            if (!pj.contains(kept)) {
+                std::cerr << "[FAIL] a fresh ABCurves overlay dropped \"" << kept
+                          << "\", which stays reachable whatever the mode is\n";
+                std::exit(1);
+            }
+        }
+    }
+
+    // Normal mode swaps which of the two aim families is dead: it is the one mode that
+    // never reaches the PID branch, and the only one that reads normal_*.
+    {
+        AppConfig cn = c;
+        cn.mode = "Normal";
+        ConfigStore nstore;
+        nstore.update(cn);
+        DeleteFileA(normal_path.c_str());
+        DeleteFileA((normal_path + ".bak").c_str());
+        assert(nstore.save(normal_path, true));
+        std::ifstream in(normal_path);
+        assert(in.is_open());
+        nlohmann::json pj;
+        in >> pj;
+        assert(pj["mode"] == "Normal");
+        for (const char* leaky : {"pid_kp", "pid_ki", "pid_kd", "pid_x_speed", "pid_y_speed",
+                                  "pid_max_output"}) {
+            if (pj.contains(leaky)) {
+                std::cerr << "[FAIL] a fresh Normal overlay carries \"" << leaky
+                          << "\"; Normal is the one mode the PID branch never runs for\n";
+                std::exit(1);
+            }
+        }
+        for (const char* kept : {"normal_x_speed", "normal_y_speed"}) {
+            if (!pj.contains(kept)) {
+                std::cerr << "[FAIL] a fresh Normal overlay dropped \"" << kept
+                          << "\", the one family Normal actually reads\n";
                 std::exit(1);
             }
         }
@@ -1364,7 +1423,10 @@ void test_profile_overlay_save_stays_lean() {
     DeleteFileA((lean_path + ".bak").c_str());
     DeleteFileA(fresh_path.c_str());
     DeleteFileA((fresh_path + ".bak").c_str());
-    std::cout << "[PASS] test_profile_overlay_save_stays_lean\n";
+    DeleteFileA(normal_path.c_str());
+    DeleteFileA((normal_path + ".bak").c_str());
+    std::cout << "[PASS] test_profile_overlay_save_stays_lean (fresh overlay = "
+              << fresh_keys << " keys)\n";
 }
 
 void test_profile_smoothing_ladder() {
