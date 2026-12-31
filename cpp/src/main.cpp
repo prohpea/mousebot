@@ -12,10 +12,27 @@ namespace {
 
 std::string resolve_config_path() {
     namespace fs = std::filesystem;
-    if (fs::exists("config.json")) return "config.json";
-    if (fs::exists("../config.json")) return "../config.json";
-    if (fs::exists("../../config.json")) return "../../config.json";
-    if (fs::exists("../../../config.json")) return "../../../config.json";
+    const char* rel[] = {"config.json", "../config.json", "../../config.json",
+                         "../../../config.json"};
+    // Working directory first, so run.bat and any existing shortcut keep resolving exactly
+    // as before.
+    for (const char* r : rel) {
+        if (fs::exists(r)) return r;
+    }
+    // Then beside the exe, which is where a copied-out build keeps its config. Both DLL
+    // loaders already look there first (abcurves_engine.cpp:154, xudp_receiver.cpp:162);
+    // config.json did not, so launching from a shortcut whose "start in" points elsewhere
+    // found nothing and fell through to the built-in defaults without saying so.
+    char exe_buf[MAX_PATH] = {};
+    const DWORD exe_len = GetModuleFileNameA(nullptr, exe_buf, MAX_PATH);
+    if (exe_len > 0 && exe_len < MAX_PATH) {
+        const fs::path exe_dir = fs::path(std::string(exe_buf, exe_len)).parent_path();
+        std::error_code ec;
+        for (const char* r : rel) {
+            const fs::path p = exe_dir / r;
+            if (fs::exists(p, ec)) return p.string();
+        }
+    }
     return "config.json";
 }
 
