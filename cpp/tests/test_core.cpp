@@ -1366,8 +1366,7 @@ void test_profile_overlay_save_stays_lean() {
                                   "mouse_dpi", "show_preview",
                                   "wm_gravity", "wm_wind", "wm_min_delay", "wm_max_delay",
                                   "wm_min_step", "wm_max_step", "wm_distance_threshold",
-                                  "normal_x_speed", "normal_y_speed", "normalsmooth",
-                                  "normalsmoothfov"}) {
+                                  "normal_x_speed", "normal_y_speed", "normalsmooth"}) {
             if (pj.contains(leaky)) {
                 std::cerr << "[FAIL] a fresh ABCurves overlay carries \"" << leaky
                           << "\"; nothing it pins there can ever be read\n";

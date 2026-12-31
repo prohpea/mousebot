@@ -282,7 +282,6 @@ const char* kHudPart3HeaderAndTab1 = R"HUD(<body>
         <div class="srow"><div class="srow-top"><label>Speed X</label><span class="val" id="o_normal_x_speed">0.65</span></div><input id="normal_x_speed" type="range" min="0.1" max="10" step="0.05" oninput="onSlider('normal_x_speed',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Speed Y</label><span class="val" id="o_normal_y_speed">0.45</span></div><input id="normal_y_speed" type="range" min="0.1" max="10" step="0.05" oninput="onSlider('normal_y_speed',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Smoothing</label><span class="val" id="o_normalsmooth">12.0</span></div><input id="normalsmooth" type="range" min="1" max="60" step="0.5" oninput="onSlider('normalsmooth',+this.value,'')"/></div>
-        <div class="srow"><div class="srow-top"><label>Smooth FOV</label><span class="val" id="o_normalsmoothfov">30.0</span></div><input id="normalsmoothfov" type="range" min="1" max="200" step="0.5" oninput="onSlider('normalsmoothfov',+this.value,'')"/></div>
         <div class="srow"><div class="srow-top"><label>Max Step</label><span class="val" id="o_max_step">35 px</span></div><input id="max_step" type="range" min="1" max="100" step="1" oninput="onSlider('max_step',+this.value,' px')"/></div>
       </div>
       <div id="mWindMouse" class="mode-section">
@@ -410,7 +409,6 @@ const char* kHudPart5Tabs345Sidebar = R"HUD(
         <div class="row"><label>Enable Triggerbot</label><label class="sw"><input id="trigger_enabled" type="checkbox" onchange="onField('trigger_enabled',this.checked)"/><span></span></label></div>
         <div class="row"><label>Activation</label><div class="seg" id="segTrigAct"><button data-v="hold_enable" onclick="setSeg('trigger_activation_type','hold_enable')">Hold On</button><button data-v="hold_disable" onclick="setSeg('trigger_activation_type','hold_disable')">Hold Off</button><button data-v="toggle" onclick="setSeg('trigger_activation_type','toggle')">Toggle</button></div></div>
         <div class="row"><label>Trigger Button</label><select id="trigger_button" onchange="onField('trigger_button',parseInt(this.value,10))"><option value="0">Mouse 1</option><option value="1">Mouse 2</option><option value="2">Mouse 3</option><option value="3">Mouse 4</option><option value="4">Mouse 5</option></select></div>
-        <div class="srow"><div class="srow-top"><label>Trigger FOV</label><span class="val" id="o_tbfovsize">5.0</span></div><input id="tbfovsize" type="range" min="1" max="50" step="0.5" oninput="onSlider('tbfovsize',+this.value,'')"/></div>
       </div>
       <div>
         <div class="srow"><div class="srow-top"><label>Center ROI Size</label><span class="val" id="o_trigger_roi_size">8 px</span></div><input id="trigger_roi_size" type="range" min="2" max="64" step="1" oninput="onSlider('trigger_roi_size',+this.value,' px')"/></div>
@@ -695,12 +693,12 @@ function syncInputsFromConfig(force){
   sf('fovsize',1,' px');sf('deadzone_fovsize',2,' px');sf('firing_deadzone_boost',2,' px');
   sf('aim_offset_x',1,' px');sf('aim_offset_y',1,' px');sf('aim_offset_ref_height',-1,'');
   sf('abcurves_x_speed',2,'');sf('abcurves_y_speed',2,'');sf('abcurves_max_step',-1,' px');
-  sf('normal_x_speed',2,'');sf('normal_y_speed',2,'');sf('normalsmooth',1,'');sf('normalsmoothfov',1,'');sf('max_step',-1,' px');
+  sf('normal_x_speed',2,'');sf('normal_y_speed',2,'');sf('normalsmooth',1,'');sf('max_step',-1,' px');
   sf('wm_gravity',1,'');sf('wm_wind',1,'');sf('wm_min_delay',3,'');sf('wm_max_delay',3,'');sf('wm_min_step',1,'');sf('wm_max_step',1,'');sf('wm_distance_threshold',-1,'');
   sf('pid_kp',2,'');sf('pid_ki',1,'');sf('pid_kd',2,'');sf('pid_x_speed',2,'');sf('pid_y_speed',2,'');sf('pid_max_output',1,'');
   sf('head_estimate_ratio',2,'');sf('velocity_lead_gain',2,'');sf('velocity_lead_max_px',1,' px');
   sf('zone_x_near_mult',2,'');sf('zone_x_mid_mult',2,'');sf('zone_x_far_mult',2,'');
-  sf('tbfovsize',1,'');sf('trigger_roi_size',-1,' px');sf('trigger_confirm_frames',-1,'');sf('trigger_min_pixels',-1,'');sf('trigger_min_ratio',2,'');
+  sf('trigger_roi_size',-1,' px');sf('trigger_confirm_frames',-1,'');sf('trigger_min_pixels',-1,'');sf('trigger_min_ratio',2,'');
   sf('trigger_delay_min_ms',-1,' ms');sf('trigger_delay_max_ms',-1,' ms');sf('trigger_hold_min_ms',-1,' ms');sf('trigger_hold_max_ms',-1,' ms');sf('trigger_cooldown_min_ms',-1,' ms');sf('trigger_cooldown_max_ms',-1,' ms');
   sf('target_ema_alpha',2,'');sf('target_switch_radius',-1,' px');
   se('o_custom_hsv_min_h',c.custom_hsv_min_h??120);se('o_custom_hsv_max_h',c.custom_hsv_max_h??160);
@@ -1086,12 +1084,10 @@ nlohmann::json LocalWebServer::build_config_json_obj() const {
         {"normal_x_speed", c.normal_x_speed},
         {"normal_y_speed", c.normal_y_speed},
         {"normalsmooth", c.normalsmooth},
-        {"normalsmoothfov", c.normalsmoothfov},
         {"pid_max_output", c.pid_max_output},
         {"wm_min_delay", c.wm_min_delay},
         {"wm_max_delay", c.wm_max_delay},
         {"trigger_activation_type", c.trigger_activation_type},
-        {"tbfovsize", c.tbfovsize},
         {"trigger_min_ratio", c.trigger_min_ratio},
         {"trigger_delay_min_ms", c.trigger_delay_min_ms},
         {"trigger_delay_max_ms", c.trigger_delay_max_ms},
@@ -1266,12 +1262,10 @@ bool LocalWebServer::apply_config_json(const std::string& body) {
             get_flt("normal_x_speed", c.normal_x_speed);
             get_flt("normal_y_speed", c.normal_y_speed);
             get_flt("normalsmooth", c.normalsmooth);
-            get_flt("normalsmoothfov", c.normalsmoothfov);
             get_flt("pid_max_output", c.pid_max_output);
             get_flt("wm_min_delay", c.wm_min_delay);
             get_flt("wm_max_delay", c.wm_max_delay);
             get_str("trigger_activation_type", c.trigger_activation_type);
-            get_flt("tbfovsize", c.tbfovsize);
             get_flt("trigger_min_ratio", c.trigger_min_ratio);
             get_flt("trigger_delay_min_ms", c.trigger_delay_min_ms);
             get_flt("trigger_delay_max_ms", c.trigger_delay_max_ms);

@@ -51,8 +51,6 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "udp_ip", c.udp_ip);
     read_opt(j, "udp_port", c.udp_port);
     read_opt(j, "target_fps", c.target_fps);
-    read_opt(j, "udp_fov_enabled", c.udp_fov_enabled);
-    read_opt(j, "udp_fov", c.udp_fov);
 
     read_opt(j, "color", c.color);
     read_opt(j, "custom_hsv_min_h", c.custom_hsv_min_h);
@@ -146,7 +144,6 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "normal_x_speed", c.normal_x_speed);
     read_opt(j, "normal_y_speed", c.normal_y_speed);
     read_opt(j, "normalsmooth", c.normalsmooth);
-    read_opt(j, "normalsmoothfov", c.normalsmoothfov);
     if (j.contains("abcurves_max_step") && !j.contains("max_step")) {
         c.max_step = c.abcurves_max_step;
     }
@@ -163,7 +160,6 @@ void apply_json_to_config(const json& j, AppConfig& c) {
     read_opt(j, "trigger_enabled", c.trigger_enabled);
     read_opt(j, "trigger_button", c.trigger_button);
     read_opt(j, "trigger_activation_type", c.trigger_activation_type);
-    read_opt(j, "tbfovsize", c.tbfovsize);
     read_opt(j, "trigger_roi_size", c.trigger_roi_size);
     read_opt(j, "trigger_confirm_frames", c.trigger_confirm_frames);
     read_opt(j, "trigger_min_pixels", c.trigger_min_pixels);
@@ -299,8 +295,6 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["udp_ip"] = c.udp_ip;
     j["udp_port"] = c.udp_port;
     j["target_fps"] = c.target_fps;
-    j["udp_fov_enabled"] = c.udp_fov_enabled;
-    j["udp_fov"] = c.udp_fov;
 
     j["color"] = c.color;
     j["custom_hsv_min_h"] = c.custom_hsv_min_h;
@@ -403,7 +397,6 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["normal_x_speed"] = c.normal_x_speed;
     j["normal_y_speed"] = c.normal_y_speed;
     j["normalsmooth"] = c.normalsmooth;
-    j["normalsmoothfov"] = c.normalsmoothfov;
     j["max_step"] = c.max_step;
 
     j["wm_gravity"] = c.wm_gravity;
@@ -417,7 +410,6 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["trigger_enabled"] = c.trigger_enabled;
     j["trigger_button"] = c.trigger_button;
     j["trigger_activation_type"] = c.trigger_activation_type;
-    j["tbfovsize"] = c.tbfovsize;
     j["trigger_roi_size"] = c.trigger_roi_size;
     j["trigger_confirm_frames"] = c.trigger_confirm_frames;
     j["trigger_min_pixels"] = c.trigger_min_pixels;
@@ -434,6 +426,15 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["auto_connect_mouse_api"] = c.auto_connect_mouse_api;
     j["show_preview"] = c.show_preview;
     j["profiling_enabled"] = c.profiling_enabled;
+
+    // Knobs that no longer exist in AppConfig. save() merges into the file it just read,
+    // so without this they would sit in config.json and in every profile for good. Each
+    // was removed because nothing ever read it: udp_fov repeated a crop the capture PC
+    // already applies in OBS, and the Normal smoothing and triggerbot FOV the other two
+    // named were never built.
+    for (const char* gone : {"udp_fov", "udp_fov_enabled", "normalsmoothfov", "tbfovsize"}) {
+        j.erase(gone);
+    }
 
     if (overlay_only) {
         // Every key load_profile_overlay hands back from the live config after applying an
@@ -464,10 +465,9 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
             }
         }
         if (overlay_mode != "Normal") {
-            // normalsmooth and normalsmoothfov have no engine reader under any mode; they
-            // sit here because they are Normal's smoothing pair and belong with it.
-            for (const char* k : {"normal_x_speed", "normal_y_speed", "normalsmooth",
-                                  "normalsmoothfov"}) {
+            // normalsmooth has no engine reader under any mode; it sits here because it is
+            // Normal's own smoothing knob and belongs beside the two speeds.
+            for (const char* k : {"normal_x_speed", "normal_y_speed", "normalsmooth"}) {
                 j.erase(k);
             }
         } else {
@@ -610,7 +610,6 @@ void ConfigStore::clamp_config(AppConfig& c) {
     if (c.custom_hsv_min_v > c.custom_hsv_max_v) std::swap(c.custom_hsv_min_v, c.custom_hsv_max_v);
 
     c.aim_offset_ref_height = std::clamp(c.aim_offset_ref_height, 1.0f, 500.0f);
-    c.udp_fov = clamp_int(c.udp_fov, 10, 1920);
 
     c.pid_kp = std::clamp(c.pid_kp, 0.0f, 50.0f);
     c.pid_ki = std::clamp(c.pid_ki, 0.0f, 100.0f);
@@ -618,7 +617,6 @@ void ConfigStore::clamp_config(AppConfig& c) {
     c.pid_x_speed = std::clamp(c.pid_x_speed, 0.01f, 20.0f);
     c.pid_y_speed = std::clamp(c.pid_y_speed, 0.01f, 20.0f);
     c.pid_max_output = std::clamp(c.pid_max_output, 1.0f, 200.0f);
-    c.normalsmoothfov = std::clamp(c.normalsmoothfov, 1.0f, 320.0f);
 
     c.wm_gravity = std::clamp(c.wm_gravity, 0.0f, 100.0f);
     c.wm_wind = std::clamp(c.wm_wind, 0.0f, 100.0f);
@@ -630,7 +628,6 @@ void ConfigStore::clamp_config(AppConfig& c) {
     if (c.wm_min_step > c.wm_max_step) std::swap(c.wm_min_step, c.wm_max_step);
     c.wm_distance_threshold = std::clamp(c.wm_distance_threshold, 1.0f, 500.0f);
 
-    c.tbfovsize = std::clamp(c.tbfovsize, 1.0f, 320.0f);
     c.trigger_min_ratio = std::clamp(c.trigger_min_ratio, 0.0f, 1.0f);
     c.trigger_delay_min_ms = std::clamp(c.trigger_delay_min_ms, 0.0f, 5000.0f);
     c.trigger_delay_max_ms = std::clamp(c.trigger_delay_max_ms, 0.0f, 5000.0f);

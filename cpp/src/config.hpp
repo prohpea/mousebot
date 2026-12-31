@@ -22,8 +22,6 @@ struct AppConfig {
     std::string udp_ip = "192.168.10.25";
     int udp_port = 5000;
     int target_fps = 240;
-    bool udp_fov_enabled = false;
-    int udp_fov = 144;
 
     // Detection (HSV)
     std::string color = "custom"; // "purple", "yellow", "red", "custom"
@@ -120,7 +118,6 @@ struct AppConfig {
     float normal_x_speed = 0.65f;
     float normal_y_speed = 0.45f;
     float normalsmooth = 12.0f;
-    float normalsmoothfov = 30.0f;
     float max_step = 35.0f;
 
     // WindMouse params
@@ -136,7 +133,6 @@ struct AppConfig {
     bool trigger_enabled = false;
     std::string trigger_activation_type = "hold_enable"; // hold_enable, hold_disable, toggle
     int trigger_button = 3; // S4 default
-    float tbfovsize = 5.0f;
     int trigger_roi_size = 8;
     int trigger_confirm_frames = 2;
     int trigger_min_pixels = 4;
