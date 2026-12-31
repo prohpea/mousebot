@@ -7,7 +7,7 @@
   "abcurves_y_speed": 0.6200000047683716,
   "aim_offset_distance_scaling": true,
   "aim_offset_ref_height": 64.0,
-  "aim_offset_x": 0.0,
+  "aim_offset_x": 2.5,
   "aim_offset_y": 1.5,
   "aim_type": "head",
   "aimbot_activation_type": "toggle",

@@ -26,7 +26,7 @@
   "distance_adaptive_speed": true,
   "head_estimate_ratio": 0.095,
   "head_refine_min_pixels": 16,
-  "aim_offset_x": 0.0,
+  "aim_offset_x": 2.5,
   "aim_offset_y": 1.0,
   "aim_offset_distance_scaling": true,
   "aim_offset_ref_height": 64.0,
