@@ -1365,11 +1365,13 @@ void test_profile_smoothing_ladder() {
         assert(in.is_open());
         nlohmann::json pj;
         in >> pj;
+        // Only knobs a profile can actually set. load_profile_overlay restores the HSV,
+        // network, eDPI and FPS fields from the live config after applying the overlay, so
+        // listing one of those here passes the check while pinning nothing.
         const char* required[] = {"target_ema_alpha", "target_switch_frames",
                                   "target_switch_radius", "aim_offset_x", "aim_offset_y",
                                   "aim_offset_distance_scaling", "aim_offset_ref_height",
-                                  "fov_shape", "detection_morph_mode",
-                                  "custom_hsv_min_s"};
+                                  "fov_shape", "detection_morph_mode"};
         for (const char* key : required) {
             if (!pj.contains(key)) {
                 std::cerr << "[FAIL] profile '" << name << "' does not pin \"" << key

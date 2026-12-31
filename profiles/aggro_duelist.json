@@ -8,7 +8,6 @@
 
   "fov_shape": "square",
   "fovsize": 22.0,
-  "custom_hsv_min_s": 55,
   "deadzone_fov_enabled": true,
   "deadzone_fovsize": 1.8,
   "firing_deadzone_boost": 1.0,
