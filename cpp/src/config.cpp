@@ -435,6 +435,16 @@ bool ConfigStore::save(const std::string& path, bool overlay_only) const {
     j["show_preview"] = c.show_preview;
     j["profiling_enabled"] = c.profiling_enabled;
 
+    if (overlay_only) {
+        // load_profile_overlay restores these from the live config on every switch, so an
+        // overlay can never set them -- and they describe the machine and its LAN. Without
+        // this, a profile written whole (a name with no file yet, so nothing to trim back
+        // to) carries them into the tracked profiles/ directory.
+        j.erase("udp_ip");
+        j.erase("udp_port");
+        j.erase("serial_port_mode");
+    }
+
     if (overlay_only && !pinned.empty()) {
         for (auto it = j.begin(); it != j.end();) {
             if (pinned.contains(it.key())) ++it;

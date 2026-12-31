@@ -1327,6 +1327,15 @@ void test_profile_overlay_save_stays_lean() {
         nlohmann::json pj;
         in >> pj;
         assert(pj.size() > 100);
+        // ...but never the keys load_profile_overlay restores from the live config anyway.
+        // They cannot do anything in a profile, and profiles/ is tracked in a public repo.
+        for (const char* leaky : {"udp_ip", "udp_port", "serial_port_mode"}) {
+            if (pj.contains(leaky)) {
+                std::cerr << "[FAIL] a fresh profile overlay carries \"" << leaky
+                          << "\"; that key is machine state, not tuning\n";
+                std::exit(1);
+            }
+        }
     }
 
     DeleteFileA(lean_path.c_str());

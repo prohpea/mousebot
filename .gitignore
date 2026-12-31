@@ -13,7 +13,7 @@ out/
 *.log
 *.tmp
 imgui.ini
-_test_tmp_*.json
+_test_*.json
 _test_*.json.bak
 profiles/*.json.bak
 
