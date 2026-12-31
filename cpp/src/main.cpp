@@ -22,14 +22,6 @@ std::string resolve_config_path() {
 } // namespace
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
-    // Windows 10 2004+ bo qua timeBeginPeriod khi cua so bi thu nho, keo
-    // vong aim 1 kHz ve ~64 Hz ma khong bao loi; xin mien tru throttle do.
-    PROCESS_POWER_THROTTLING_STATE pt{};
-    pt.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-    pt.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
-    pt.StateMask = 0; // 0 = luon ton trong yeu cau timer
-    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &pt, sizeof(pt));
-
     mousebot::ConfigStore config_store;
     config_store.load(resolve_config_path());
 
