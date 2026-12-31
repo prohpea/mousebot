@@ -1479,6 +1479,22 @@ void LocalWebServer::handle_client(uintptr_t client_sock) {
     std::string method, raw_path;
     iss >> method >> raw_path;
 
+    // Sec-Fetch-Site cannot stop DNS rebinding: a page served from a hostname that resolves
+    // here is same-origin to itself, so it passes the check below. That attack needs a
+    // hostname, so require an address literal or localhost, which is what a real local
+    // client sends. Applied to every method, so it also covers the DELETE that the
+    // POST-only check below misses.
+    {
+        const std::string host_hdr = ascii_lower(find_header_ci(headers, "host"));
+        const std::string host_name = host_hdr.substr(0, host_hdr.find(':'));
+        in_addr probe{};
+        if (host_name != "localhost" && inet_pton(AF_INET, host_name.c_str(), &probe) != 1) {
+            send_http_response(s, "403 Forbidden", "application/json",
+                               "{\"ok\":false,\"error\":\"bad_host\"}");
+            return;
+        }
+    }
+
     // Block browser CSRF: allow same-origin browsers and non-browser tools (no Sec-Fetch-Site)
     if (method == "POST") {
         std::string fetch_site = ascii_lower(find_header_ci(headers, "sec-fetch-site"));
